@@ -8,6 +8,7 @@ import {
   PlayCircle, ArrowRight, Lock, ShieldCheck, PartyPopper,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { useT } from '@/components/LanguageProvider'
 import {
   DEMO_STATES,
   DEMO_ACTIONS,
@@ -38,18 +39,17 @@ export { DEMO_STATES, DEMO_ACTIONS, DEMO_TIMING, demoReducer }
 // demo"). Future: the same shape can be generated client-side from
 // the user's profile if we ever want personalised demos.
 
+// Mock employer block. Copy (role / contract type / description) lives in
+// the dictionaries under `demo.job.*` so the demo follows the language
+// switcher like every other landing-page section. Company name + city are
+// proper nouns and stay as-is in every locale.
 const MOCK_JOB = {
   company: 'Spotify',
   companyInitial: 'S',
   // Spotify's brand-emerald — kept generic (not Spotify's exact
   // hex) to avoid implying an official partnership.
   companyGradient: 'from-emerald-500 to-emerald-700',
-  role: 'Frontend-utvecklare',
   location: 'Stockholm',
-  // 2-3 sentence mock job description for the card + the "Varför
-  // vill du jobba hos oss?" mock answer.
-  description: 'Vi söker en frontend-utvecklare som brinner för att bygga tillgängliga, snabba och vackra webbupplevelser i världsklass.',
-  contractType: 'Heltid',
 }
 
 // Field shape: { id, label, value, tone, kind, placeholder }
@@ -74,55 +74,16 @@ const MOCK_JOB = {
 //                  that tells the visitor "this is where your data
 //                  would land" so the empty state doesn't read as
 //                  broken.
+// Label / placeholder / mock value for each field come from the
+// dictionary (`demo.fields.*`), keyed by the field id below. Only the
+// structural data (tone + control kind) stays in code.
 const MOCK_FIELDS = [
-  {
-    id: 'name',
-    label: 'Namn',
-    value: 'Anna Andersson',
-    placeholder: 'Ditt namn',
-    tone: 'high',
-    kind: 'input',
-  },
-  {
-    id: 'email',
-    label: 'E-post',
-    value: 'anna.andersson@example.se',
-    placeholder: 'din@email.se',
-    tone: 'high',
-    kind: 'input',
-  },
-  {
-    id: 'phone',
-    label: 'Telefon',
-    value: '070-123 45 67',
-    placeholder: '070-123 45 67',
-    tone: 'high',
-    kind: 'input',
-  },
-  {
-    id: 'about',
-    label: 'Berätta kort om dig själv',
-    value: 'Jag har jobbat som frontend-utvecklare i sju år och brinner för att bygga användarvänliga gränssnitt. På Klarna ledde jag migreringen av betalflödet till en ny design som ökade konverteringen med 18%.',
-    placeholder: 'Skriv en kort presentation…',
-    tone: 'review',
-    kind: 'textarea',
-  },
-  {
-    id: 'why',
-    label: 'Varför vill du jobba hos oss?',
-    value: 'Spotify ligger i framkant av streaming-teknik och jag har länge beundrat hur ni kombinerar teknisk excellens med musikupplevelse i världsklass. Min erfarenhet av prestandaoptimering och tillgänglighet passar perfekt för era produkter.',
-    placeholder: 'AI:n hjälper dig formulera ett svar…',
-    tone: 'ai',
-    kind: 'textarea',
-  },
-  {
-    id: 'strength',
-    label: 'Vad är din största styrka?',
-    value: 'Min största styrka är att jag kan översätta komplexa tekniska koncept till intuitiva användarupplevelser. Jag har en bakgrund i både design och utveckling, vilket gör att jag kan prata flytande med båda teamen.',
-    placeholder: 'AI:n hjälper dig formulera ett svar…',
-    tone: 'ai',
-    kind: 'textarea',
-  },
+  { id: 'name', tone: 'high', kind: 'input' },
+  { id: 'email', tone: 'high', kind: 'input' },
+  { id: 'phone', tone: 'high', kind: 'input' },
+  { id: 'about', tone: 'review', kind: 'textarea' },
+  { id: 'why', tone: 'ai', kind: 'textarea' },
+  { id: 'strength', tone: 'ai', kind: 'textarea' },
 ]
 
 // Tone → visual class. The border colour carries the
@@ -134,10 +95,12 @@ const TONE_BORDER = {
   review: 'border-amber-400 focus-within:border-amber-500',
   ai: 'border-blue-400 focus-within:border-blue-500',
 }
-const TONE_LABEL = {
-  high: { text: 'Hög säkerhet', tone: 'text-emerald-700 bg-emerald-50 border-emerald-200' },
-  review: { text: 'Granska', tone: 'text-amber-700 bg-amber-50 border-amber-200' },
-  ai: { text: 'AI-genererad', tone: 'text-blue-700 bg-blue-50 border-blue-200' },
+// Tone → pill styling. The pill TEXT is translated at render time
+// (demo.tone.<tone>) so this stays a pure style map.
+const TONE_PILL = {
+  high: 'text-emerald-700 bg-emerald-50 border-emerald-200',
+  review: 'text-amber-700 bg-amber-50 border-amber-200',
+  ai: 'text-blue-700 bg-blue-50 border-blue-200',
 }
 
 // =========================================================================
@@ -145,6 +108,7 @@ const TONE_LABEL = {
 // =========================================================================
 
 export default function InteractiveDemo() {
+  const t = useT()
   const [state, dispatch] = useReducer(demoReducer, DEMO_STATES.IDLE)
   // Mobile detection via media query. We don't need a hydration
   // guard because the `hidden md:block` / `md:hidden` Tailwind
@@ -176,9 +140,9 @@ export default function InteractiveDemo() {
   return (
     <section
       id="demo"
-      className="py-20 sm:py-24 bg-gradient-to-b from-white via-indigo-50/30 to-white"
+      className="py-20 sm:py-24 bg-slate-50/60 border-y border-slate-100"
       data-testid="interactive-demo"
-      aria-label="Interaktiv demo av JobbPiloten"
+      aria-label={t('demo.sectionAria')}
     >
       <div className="container mx-auto px-4">
         {/* Section header — same rhythm as the rest of the landing
@@ -186,13 +150,10 @@ export default function InteractiveDemo() {
             doesn't feel like a different page. */}
         <div className="text-center max-w-2xl mx-auto mb-12">
           <div className="inline-flex items-center gap-2 bg-indigo-50 text-indigo-700 text-xs font-semibold px-3 py-1 rounded-full mb-4 border border-indigo-100">
-            <Sparkles className="w-3 h-3" /> Prova direkt — utan konto
+            <Sparkles className="w-3 h-3" /> {t('demo.badge')}
           </div>
-          <h2 className="text-4xl font-bold text-slate-900">Så här fungerar det</h2>
-          <p className="mt-4 text-slate-600">
-            Klicka <strong>Ansök nu</strong> och se hur AI:n fyller i en hel ansökan på under 5 sekunder —
-            med färgkodade fält som visar vad som är AI-genererat och vad du bör granska.
-          </p>
+          <h2 className="text-4xl font-bold text-slate-900">{t('demo.title')}</h2>
+          <p className="mt-4 text-slate-600">{t('demo.subtitle')}</p>
         </div>
 
         {/* Mobile fallback — only shown on <sm. Per the Part 1
@@ -224,12 +185,12 @@ export default function InteractiveDemo() {
         <div className="mt-8 flex flex-wrap items-center justify-center gap-3 text-xs text-slate-500">
           <span className="inline-flex items-center gap-1.5">
             <Lock className="w-3.5 h-3.5 text-emerald-600" />
-            Inga uppgifter skickas — detta är en mock-demo
+            {t('demo.trustMock')}
           </span>
           <span className="text-slate-300">·</span>
           <span className="inline-flex items-center gap-1.5">
             <ShieldCheck className="w-3.5 h-3.5 text-indigo-600" />
-            Inga konton skapas vid klick
+            {t('demo.trustNoAccount')}
           </span>
         </div>
       </div>
@@ -320,6 +281,7 @@ function DemoCard({ state, dispatch }) {
 // ---- Idle state: the job card -------------------------------------------
 
 function JobCard({ job, onApply }) {
+  const t = useT()
   return (
     <div className="p-6 sm:p-8">
       <div className="flex items-start gap-4">
@@ -329,11 +291,11 @@ function JobCard({ job, onApply }) {
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 text-xs text-slate-500 font-medium">
             <Briefcase className="w-3.5 h-3.5" />
-            <span>Ledigt jobb</span>
+            <span>{t('demo.job.openJob')}</span>
             <span className="text-slate-300">·</span>
-            <span>{job.contractType}</span>
+            <span>{t('demo.job.contractType')}</span>
           </div>
-          <h3 className="mt-1 text-xl font-bold text-slate-900 leading-tight">{job.role}</h3>
+          <h3 className="mt-1 text-xl font-bold text-slate-900 leading-tight">{t('demo.job.role')}</h3>
           <div className="mt-0.5 text-sm font-medium text-slate-700">{job.company}</div>
           <div className="mt-1.5 flex items-center gap-1.5 text-xs text-slate-500">
             <MapPin className="w-3 h-3" />
@@ -341,17 +303,17 @@ function JobCard({ job, onApply }) {
           </div>
         </div>
       </div>
-      <p className="mt-4 text-sm text-slate-600 leading-relaxed">{job.description}</p>
+      <p className="mt-4 text-sm text-slate-600 leading-relaxed">{t('demo.job.description')}</p>
       <div className="mt-6 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
         <Button
           onClick={onApply}
           data-testid="demo-apply-btn"
-          className="bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white h-11 px-6 w-full sm:w-auto"
+          className="bg-slate-900 hover:bg-slate-800 text-white h-11 px-6 w-full sm:w-auto"
         >
-          Ansök nu <ArrowRight className="ml-1.5 w-4 h-4" />
+          {t('demo.job.apply')} <ArrowRight className="ml-1.5 w-4 h-4" />
         </Button>
         <span className="text-xs text-slate-500 sm:ml-1">
-          Klicka för att se hela ansökningsflödet
+          {t('demo.job.hint')}
         </span>
       </div>
     </div>
@@ -361,6 +323,7 @@ function JobCard({ job, onApply }) {
 // ---- Form state (FORM_OPEN → AI_FILLING → REVIEW → READY) ---------------
 
 function ApplicationForm({ job, state, onAiFill, onSend }) {
+  const t = useT()
   // Which fields show their tone-coded border + label?
   //   AI_FILLING: nothing yet (fields are still "loading")
   //   REVIEW:     yes (this is the "Granska innan du skickar" beat)
@@ -382,9 +345,9 @@ function ApplicationForm({ job, state, onAiFill, onSend }) {
     <div className="p-6 sm:p-8">
       <div className="flex items-center gap-2 text-xs text-slate-500 font-medium">
         <Briefcase className="w-3.5 h-3.5" />
-        <span>Ansökan till {job.company}</span>
+        <span>{t('demo.form.toCompany', { company: job.company })}</span>
         <span className="text-slate-300">·</span>
-        <span>{job.role}</span>
+        <span>{t('demo.job.role')}</span>
       </div>
 
       <div className="mt-5 space-y-3">
@@ -419,21 +382,21 @@ function ApplicationForm({ job, state, onAiFill, onSend }) {
       <div className="mt-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-4 border-t border-slate-100">
         <div className="text-xs text-slate-500" data-testid="demo-status-hint">
           {state === DEMO_STATES.FORM_OPEN && (
-            <span>Klicka <strong>Förbered med AI</strong> för att fylla i alla fält.</span>
+            <span>{t('demo.form.hintOpen')}</span>
           )}
           {state === DEMO_STATES.AI_FILLING && (
             <span className="inline-flex items-center gap-1.5 text-indigo-700">
-              <Sparkles className="w-3.5 h-3.5 animate-pulse" /> AI:n fyller i dina svar…
+              <Sparkles className="w-3.5 h-3.5 animate-pulse" /> {t('demo.form.hintFilling')}
             </span>
           )}
           {state === DEMO_STATES.REVIEW && (
             <span className="inline-flex items-center gap-1.5 text-amber-700">
-              ⚠ Granska innan du skickar — AI-guessade svar är markerade i blått.
+              {t('demo.form.hintReview')}
             </span>
           )}
           {state === DEMO_STATES.READY && (
             <span className="inline-flex items-center gap-1.5 text-emerald-700">
-              <Check className="w-3.5 h-3.5" /> Alla fält ifyllda — redo att skicka.
+              <Check className="w-3.5 h-3.5" /> {t('demo.form.hintReady')}
             </span>
           )}
         </div>
@@ -442,10 +405,10 @@ function ApplicationForm({ job, state, onAiFill, onSend }) {
           <Button
             onClick={onAiFill}
             data-testid="demo-pill"
-            className="bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white h-10 px-5 shadow-sm"
+            className="bg-indigo-600 hover:bg-indigo-700 text-white h-10 px-5 shadow-sm"
           >
             <Sparkles className="w-4 h-4 mr-1.5" />
-            Förbered med AI
+            {t('demo.form.prepare')}
           </Button>
         )}
 
@@ -458,7 +421,7 @@ function ApplicationForm({ job, state, onAiFill, onSend }) {
             aria-disabled={!canSend}
             className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white h-10 px-5 shadow-sm"
           >
-            <Send className="w-4 h-4 mr-1.5" /> Klar att skicka
+            <Send className="w-4 h-4 mr-1.5" /> {t('demo.form.send')}
           </Button>
         )}
       </div>
@@ -469,6 +432,10 @@ function ApplicationForm({ job, state, onAiFill, onSend }) {
 // ---- One form field with tone-aware styling -----------------------------
 
 function DemoField({ field, showTone, isFilling, isEmpty, shimmerDelayMs, isReady }) {
+  const t = useT()
+  const label = t(`demo.fields.${field.id}`)
+  const placeholder = t(`demo.fields.${field.id}Ph`)
+  const displayValue = t(`demo.fields.values.${field.id}`)
   // The border class only changes once `showTone` is true. Before
   // that, all fields render as neutral input/textarea shells.
   const borderClass = showTone ? TONE_BORDER[field.tone] : 'border-slate-200 focus-within:border-slate-400'
@@ -484,7 +451,7 @@ function DemoField({ field, showTone, isFilling, isEmpty, shimmerDelayMs, isRead
   // is still effectively read-only, but the value visibly flips
   // from "" to the mock text the moment the AI_FILLING shimmer
   // resolves, which is the visual feedback the spec asks for.
-  const renderedValue = isEmpty ? '' : field.value
+  const renderedValue = isEmpty ? '' : displayValue
   return (
     <div
       data-testid={`demo-field-${field.id}`}
@@ -497,14 +464,14 @@ function DemoField({ field, showTone, isFilling, isEmpty, shimmerDelayMs, isRead
           htmlFor={`demo-input-${field.id}`}
           className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider"
         >
-          {field.label}
+          {label}
         </label>
         {showTone && (
           <span
             data-testid={`demo-field-tone-${field.id}`}
-            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold border ${TONE_LABEL[field.tone].tone}`}
+            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold border ${TONE_PILL[field.tone]}`}
           >
-            {TONE_LABEL[field.tone].text}
+            {t(`demo.tone.${field.tone}`)}
           </span>
         )}
       </div>
@@ -512,13 +479,13 @@ function DemoField({ field, showTone, isFilling, isEmpty, shimmerDelayMs, isRead
         <div
           className="h-4 rounded bg-gradient-to-r from-slate-200 via-slate-100 to-slate-200 bg-[length:200%_100%] motion-safe:animate-pulse"
           style={{ animationDelay: `${shimmerDelayMs}ms` }}
-          aria-label="AI fyller i detta fält"
+          aria-label={t('demo.fillingField')}
         />
       ) : field.kind === 'textarea' ? (
         <textarea
           id={`demo-input-${field.id}`}
           value={renderedValue}
-          placeholder={field.placeholder || ''}
+          placeholder={placeholder}
           readOnly
           rows={3}
           aria-readonly="true"
@@ -529,7 +496,7 @@ function DemoField({ field, showTone, isFilling, isEmpty, shimmerDelayMs, isRead
           id={`demo-input-${field.id}`}
           type="text"
           value={renderedValue}
-          placeholder={field.placeholder || ''}
+          placeholder={placeholder}
           readOnly
           aria-readonly="true"
           className="w-full text-sm text-slate-800 placeholder:text-slate-400 bg-transparent border-0 focus:outline-none"
@@ -542,6 +509,7 @@ function DemoField({ field, showTone, isFilling, isEmpty, shimmerDelayMs, isRead
 // ---- Success state -------------------------------------------------------
 
 function SuccessState({ onReset }) {
+  const t = useT()
   // Confetti: 36 small absolute-positioned divs that animate
   // outward with random rotations, distances, and colours. Pure
   // CSS / Framer Motion — no canvas-confetti dependency, no
@@ -603,24 +571,19 @@ function SuccessState({ onReset }) {
       </motion.div>
 
       <h3 className="text-2xl sm:text-3xl font-bold text-slate-900">
-        Så här fungerar det på riktiga jobbsidor
+        {t('demo.success.title')}
       </h3>
-      <p className="mt-2 text-slate-600 max-w-md mx-auto">
-        Med JobbPiloten Auto-Fill görs hela flödet i din webbläsare — direkt på arbetsgivarens ansökningssida.
-        Inga kopiera-och-klistra-steg, ingen AI som skickar utan ditt godkännande.
-      </p>
+      <p className="mt-2 text-slate-600 max-w-md mx-auto">{t('demo.success.body')}</p>
 
       <div className="mt-6 flex flex-col sm:flex-row items-center justify-center gap-3">
         <Button
-          asChild
-          className="bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white h-11 px-6"
-        >
+          asChild          className="bg-slate-900 hover:bg-slate-800 text-white h-11 px-6">
           <Link
             href="/extension-install"
             data-testid="demo-cta"
           >
             <PartyPopper className="w-4 h-4 mr-1.5" />
-            Installera tillägget och prova på din nästa ansökan
+            {t('demo.success.cta')}
           </Link>
         </Button>
         <button
@@ -629,7 +592,7 @@ function SuccessState({ onReset }) {
           data-testid="demo-reset-btn"
           className="text-sm text-slate-500 hover:text-slate-700 underline-offset-2 hover:underline transition-colors"
         >
-          Starta om demo
+          {t('demo.success.reset')}
         </button>
       </div>
     </div>
@@ -639,6 +602,7 @@ function SuccessState({ onReset }) {
 // ---- Mobile fallback -----------------------------------------------------
 
 function MobileFallback() {
+  const t = useT()
   // Static visual mockup of the desktop demo — same colour
   // palette, same field layout, but no interactivity. The
   // purpose is to show mobile visitors what they'd see on
@@ -649,13 +613,10 @@ function MobileFallback() {
       <div className="p-6">
         <div className="flex items-center gap-2 text-xs text-slate-500 font-medium">
           <Smartphone className="w-3.5 h-3.5" />
-          <span>Mobil demo</span>
+          <span>{t('demo.mobile.label')}</span>
         </div>
-        <h3 className="mt-2 text-xl font-bold text-slate-900">Så här ser det ut på din dator</h3>
-        <p className="mt-2 text-sm text-slate-600 leading-relaxed">
-          Den interaktiva demolayouten är optimerad för desktop — på mobilen ger vi dig
-          en stillbild av arbetsflödet och en direktlänk för att komma igång.
-        </p>
+        <h3 className="mt-2 text-xl font-bold text-slate-900">{t('demo.mobile.title')}</h3>
+        <p className="mt-2 text-sm text-slate-600 leading-relaxed">{t('demo.mobile.body')}</p>
 
         {/* Mini-mockup — 3 stacked colour-tinted rectangles
             representing the form / AI / send beats, in the
@@ -663,29 +624,29 @@ function MobileFallback() {
         <div className="mt-4 space-y-2">
           <div className="rounded-md border-2 border-emerald-200 bg-emerald-50/50 px-3 py-2 flex items-center gap-2">
             <Check className="w-4 h-4 text-emerald-600" />
-            <span className="text-xs font-medium text-slate-700">Namn, e-post, telefon (från profilen)</span>
+            <span className="text-xs font-medium text-slate-700">{t('demo.mobile.profile')}</span>
           </div>
           <div className="rounded-md border-2 border-amber-200 bg-amber-50/50 px-3 py-2 flex items-center gap-2">
             <span className="text-amber-600 text-xs">⚠</span>
-            <span className="text-xs font-medium text-slate-700">Berätta om dig (AI-utkast — granska)</span>
+            <span className="text-xs font-medium text-slate-700">{t('demo.mobile.draft')}</span>
           </div>
           <div className="rounded-md border-2 border-blue-200 bg-blue-50/50 px-3 py-2 flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-blue-600" />
-            <span className="text-xs font-medium text-slate-700">Varför oss? (AI-genererad)</span>
+            <span className="text-xs font-medium text-slate-700">{t('demo.mobile.generated')}</span>
           </div>
         </div>
 
         <div className="mt-6">
           <Button
             asChild
-            className="bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white h-11 px-6 w-full"
+            className="bg-slate-900 hover:bg-slate-800 text-white h-11 px-6 w-full"
           >
             <Link
               href="/sign-up"
               data-testid="demo-mobile-cta"
             >
               <ArrowRight className="w-4 h-4 mr-1.5" />
-              Skapa konto och kör igång
+              {t('demo.mobile.cta')}
             </Link>
           </Button>
         </div>

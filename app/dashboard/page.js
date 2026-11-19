@@ -3,6 +3,7 @@
 import { useEffect, useState, useRef, useMemo, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useUser } from '@/hooks/useAuth'
+import { isClerkConfiguredClient } from '@/lib/clerk-config'
 import Link from 'next/link'
 
 import { Button } from '@/components/ui/button'
@@ -38,9 +39,10 @@ import TypewriterReveal from '@/components/TypewriterReveal'
 // handlingsplan uppfylls."
 import { getAfCompliancePace } from '@/lib/af-compliance'
 import { computeMatchScore, isPreparedForAF } from '@/lib/match-score'
+import { useI18n } from '@/components/LanguageProvider'
 import { atsMatch } from '@/lib/ats-keywords'
 import {
-  readJsonSafely, mergeProfileWithUser, fmtDate, monthNames,
+  readJsonSafely, mergeProfileWithUser, fmtDate,
   STATUS_MAP,
 } from '@/lib/dashboard-helpers'
 import { NextCronBanner, CompanyLogo, StatusPill, BroaderSearchCard, HeroStatCard, DashboardLoadingSkeleton } from '@/components/DashboardCards'
@@ -51,15 +53,15 @@ import { NextCronBanner, CompanyLogo, StatusPill, BroaderSearchCard, HeroStatCar
 // "saved"       = användaren har stjärnmärkt ansökan (saved === true).
 // 'user-sent' is also matched for back-compat with older rows.
 const FILTERS = [
-  { key: 'all', label: 'Alla', match: () => true },
-  { key: 'not_applied', label: 'Ej ansökta', match: (a) => a.status === 'prepared' },
-  { key: 'applied', label: 'Ansökta', match: (a) => a.status === 'applied' || a.status === 'user-sent' || a.status === 'confirmed' },
-  { key: 'saved', label: 'Sparade', match: (a) => a.saved === true },
+  { key: 'all', labelKey: 'dashboard.tabAll', match: () => true },
+  { key: 'not_applied', labelKey: 'dashboard.tabNotApplied', match: (a) => a.status === 'prepared' },
+  { key: 'applied', labelKey: 'dashboard.tabApplied', match: (a) => a.status === 'applied' || a.status === 'user-sent' || a.status === 'confirmed' },
+  { key: 'saved', labelKey: 'dashboard.tabSaved', match: (a) => a.saved === true },
   // Round-38 / Part 4 polish: e-post filter chip. Matches
   // applications where the source discriminator is 'email' (set
   // server-side by /api/applications/email). The order in this
   // array matches the visual order in the dashboard tab strip.
-  { key: 'email', label: 'E-post', match: (a) => a.source === 'email' },
+  { key: 'email', labelKey: 'dashboard.tabEmail', match: (a) => a.source === 'email' },
 ]
 
 /**
@@ -82,14 +84,14 @@ const FILTERS = [
  */
 function resolveApplicationUrl(app) {
   if (!app) return null
-  if (app.jobUrl) {
-    return { url: app.jobUrl, source: 'direct' }
-  }
   if (app.externalId) {
     return {
       url: `https://arbetsformedlingen.se/platsbanken/annonser/${app.externalId}`,
       source: 'platsbanken',
     }
+  }
+  if (app.jobUrl) {
+    return { url: app.jobUrl, source: 'direct' }
   }
   const q = `${app.title || ''} ${app.company || ''}`.trim()
   if (!q) return null
@@ -247,6 +249,7 @@ function Tag({ children, Icon, tone = 'slate', dataTestid }) {
 // wrap it in `<Suspense>` (Next.js 15.5 hard-bails otherwise). Inline addition
 // keeps the diff small; only `searchParams` and the export shape touched.
 function DashboardContent() {
+  const { t, locale } = useI18n()
   const { user, isLoaded } = useUser()
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -257,6 +260,10 @@ function DashboardContent() {
   const [apps, setApps] = useState([])
   const [profile, setProfile] = useState(null)
   const [loading, setLoading] = useState(true)
+  // Non-null when the dashboard could not load its data (auth race that
+  // survived the retry, network failure, or the watchdog below). Rendered
+  // as a retry panel instead of an endless skeleton.
+  const [loadError, setLoadError] = useState(null)
   const [applying, setApplying] = useState(false)
   const [prepJob, setPrepJob] = useState(null) // job being prepared
   const [prepApplication, setPrepApplication] = useState(null) // application after apply-now
@@ -432,6 +439,23 @@ function DashboardContent() {
     router.push('/browser')
   }
 
+  // Auth-aware profile fetch. A 401 in the first moments after sign-up
+  // is usually a race: Clerk has redirected the browser here before the
+  // session cookie is usable by the server, so /api/profile answers 401
+  // even though the visitor IS signed in. The old code reacted by
+  // bouncing to /sign-in, Clerk sent the (signed-in) user straight back
+  // to /dashboard, and the visitor saw the loading skeleton forever —
+  // the "stuck on loading after signing up" report. Retry once with a
+  // short delay; only a second 401 is treated as "really signed out".
+  const fetchProfileWithAuthRetry = async () => {
+    let res = await fetch('/api/profile').then(readJsonSafely)
+    if (res && typeof res.error === 'string' && res.error.includes('Unauthorized')) {
+      await new Promise((r) => setTimeout(r, 900))
+      res = await fetch('/api/profile').then(readJsonSafely)
+    }
+    return res
+  }
+
   const load = async () => {
     try {
       // Round-80 / Bug 2 fix: read each response through the JSON
@@ -441,7 +465,7 @@ function DashboardContent() {
       const [s, a, p, sub, push] = await Promise.all([
         fetch('/api/stats').then(readJsonSafely),
         fetch('/api/applications').then(readJsonSafely),
-        fetch('/api/profile').then(readJsonSafely),
+        fetchProfileWithAuthRetry(),
         fetch('/api/subscription').then(readJsonSafely),
         fetch('/api/push-status').then(readJsonSafely),
       ])
@@ -459,6 +483,18 @@ function DashboardContent() {
       // usually transient — bouncing to /sign-in lets the user
       // re-emit it with one click.
       if (p && typeof p.error === 'string' && p.error.includes('Unauthorized')) {
+        // Still 401 after the retry. If the client believes there IS a
+        // session, redirecting to /sign-in is what created the endless
+        // dashboard → sign-in → dashboard loop (Clerk bounces a signed-in
+        // user back here). Show an actionable retry panel instead.
+        // Only a genuinely signed-out visitor is sent to /sign-in.
+        if (user || isClerkConfiguredClient()) {
+          setLoadError('auth')
+          setLoading(false)
+          return
+        }
+        // Demo mode with an expired/cleared cookie: re-establish the
+        // session on /sign-in (one click, no Clerk involved).
         router.replace('/sign-in')
         return
       }
@@ -473,6 +509,7 @@ function DashboardContent() {
       setPushActive(push?.active || false)
     } catch (e) {
       console.error('load err', e)
+      setLoadError('network')
     }
     setLoading(false)
   }
@@ -536,7 +573,7 @@ function DashboardContent() {
     if (!profile) {
       // Profile hasn't loaded yet; the user can retry after the
       // dashboard paints the "Lediga jobb" header (~ms later).
-      toast.error('Profilen laddar fortfarande — försök igen om en sekund.')
+      toast.error(t('dashboard.profileStillLoading'))
       return
     }
     setLoadingMore(true)
@@ -551,7 +588,7 @@ function DashboardContent() {
       if (!res.ok) {
         const errJson = await readJsonSafely(res)
         const msg = (errJson?.error || `Servern returnerade ${res.status}`).toString().slice(0, 120)
-        toast.error('Kunde inte hämta fler jobb: ' + msg)
+        toast.error(t('dashboard.loadMoreFailed', { msg }))
         return
       }
       const json = await readJsonSafely(res)
@@ -567,7 +604,7 @@ function DashboardContent() {
       setServerHasMore(!!json?.hasMore)
     } catch (e) {
       console.error('loadMoreJobs err', e)
-      toast.error('Kunde inte hämta fler jobb: ' + (e?.message || 'nätverksfel'))
+      toast.error(t('dashboard.loadMoreFailed', { msg: e?.message || t('common.networkErrorShort') }))
     } finally {
       // `finally` so a 4xx early-return doesn't strand the button
       // in the disabled "Laddar..." state — the user can retry
@@ -653,7 +690,7 @@ function DashboardContent() {
         toast.error(json.error || 'Oj, något gick fel')
       }
     } catch (e) {
-      toast.error('Oj, något gick fel: ' + e.message)
+      toast.error(t('common.errorGeneric', { msg: e.message }))
     }
     setApplyingJobId(null)
   }
@@ -695,9 +732,9 @@ function DashboardContent() {
         if (!res.ok) {
           const err = json?.error
           if (err === 'not_found') {
-            toast.error('Jobbet finns inte längre — kanske har annonsen dragits tillbaka.')
+            toast.error(t('dashboard.jobGone'))
           } else {
-            toast.error('Kunde inte öppna ansökan — försök igen senare.')
+            toast.error(t('dashboard.errOpenApply'))
           }
           return
         }
@@ -705,7 +742,7 @@ function DashboardContent() {
         if (jobs.length === 0) {
           // Defensive: if the route ever returns 200 with empty
           // jobs + an error sentinel, surface the same copy.
-          toast.error('Jobbet finns inte längre — kanske har annonsen dragits tillbaka.')
+          toast.error(t('dashboard.jobGone'))
           return
         }
         await openPrepModal(jobs[0])
@@ -717,7 +754,7 @@ function DashboardContent() {
         router.replace(qs ? `/dashboard?${qs}` : '/dashboard', { scroll: false })
       } catch (e) {
         if (!cancelled) {
-          toast.error('Kunde inte öppna ansökan: ' + (e?.message || 'nätverksfel'))
+          toast.error(t('dashboard.openApplyFailedMsg', { msg: e?.message || t('common.networkErrorShort') }))
         }
       }
     })()
@@ -740,7 +777,7 @@ function DashboardContent() {
         // Show success state in the modal instead of auto-closing it.
         // The "Mark as applied" button transforms to a disabled ✓ state.
         setAppliedSuccess(true)
-        toast.success('Ansökan markerad som skickad!')
+        toast.success(t('dashboard.markedSent'))
         // Round-89 — Plausible funnel event: the user actually sent an
         // application (mark-applied success).
         trackPlausible('job_applied')
@@ -749,7 +786,7 @@ function DashboardContent() {
         toast.error(json.error || 'Oj, något gick fel')
       }
     } catch (e) {
-      toast.error('Oj, något gick fel: ' + e.message)
+      toast.error(t('common.errorGeneric', { msg: e.message }))
     }
     setMarkingSent(null)
   }
@@ -767,12 +804,12 @@ function DashboardContent() {
       const json = await readJsonSafely(res)
       if (json.ok) {
         await load()
-        toast.success('Markerad som bekräftad!')
+        toast.success(t('dashboard.markedConfirmed'))
       } else {
         toast.error(json.error || 'Oj, något gick fel')
       }
     } catch (e) {
-      toast.error('Oj, något gick fel: ' + e.message)
+      toast.error(t('common.errorGeneric', { msg: e.message }))
     }
   }
 
@@ -827,9 +864,9 @@ function DashboardContent() {
       const json = await res.json().catch(() => ({}))
       if (!res.ok || !json.ok) throw new Error(json.error || 'Kunde inte spara.')
       setSavedMemoryId(id)
-      toast.success('Brev sparat i ditt minne — återanvänd vid nästa liknande ansökan.')
+      toast.success(t('dashboard.letterSavedToast'))
     } catch (err) {
-      toast.error('Oj, något gick fel: ' + err.message)
+      toast.error(t('common.errorGeneric', { msg: err.message }))
     } finally {
       setSavingMemory(false)
     }
@@ -873,7 +910,7 @@ function DashboardContent() {
         ? { ...a, saved: currentSaved, savedAt: currentSaved ? a.savedAt : null }
         : a
       ))
-      toast.error('Oj, något gick fel: ' + e.message)
+      toast.error(t('common.errorGeneric', { msg: e.message }))
     } finally {
       // Always clear the in-flight flag — even if `alert()` were to throw,
       // so the row's button does not stay permanently disabled.
@@ -901,12 +938,12 @@ function DashboardContent() {
       const json = await readJsonSafely(res)
       if (res.ok && json.ok && json.coverLetter) {
         setPrepApplication(prev => prev ? { ...prev, coverLetter: json.coverLetter } : prev)
-        toast.success('Nytt brev skrivet!')
+        toast.success(t('dashboard.newLetter'))
       } else {
         toast.error(json.error || 'Oj, något gick fel')
       }
     } catch (e) {
-      toast.error('Oj, något gick fel: ' + e.message)
+      toast.error(t('common.errorGeneric', { msg: e.message }))
     }
     setRegenerating(false)
   }
@@ -929,7 +966,7 @@ function DashboardContent() {
         toast.error(json.error || 'Oj, något gick fel')
       }
     } catch (e) {
-      toast.error('Oj, något gick fel: ' + e.message)
+      toast.error(t('common.errorGeneric', { msg: e.message }))
     }
     setApplying(false)
   }
@@ -1034,8 +1071,7 @@ function DashboardContent() {
         document.documentElement.setAttribute('data-jp-pending-token', json.token)
       } catch (_) { /* non-fatal */ }
       setConnectStatus({ ok: true, message: 'Tillägget är anslutet — profil synkad.' })
-      toast.success('JobbPiloten Auto-Fill anslutet!'
-        + ' Fyll i formulär direkt från valfri jobbsida.')
+      toast.success(t('dashboard.autoFillConnected'))
     } catch (e) {
       setConnectStatus({ ok: false, message: 'Nätverksfel: ' + e.message })
     } finally {
@@ -1061,13 +1097,13 @@ function DashboardContent() {
       // Round-80 / Bug 2: guard — a non-JSON response must not crash.
       const json = await readJsonSafely(res)
       if (json.ok) {
-        toast.success(`Cron kördes! ${json.results?.length || 0} prenumeranter behandlades.`)
+        toast.success(t('dashboard.cronRanToast', { n: json.results?.length || 0 }))
         await loadCronLogs()
       } else {
         toast.error(json.error || 'Cron misslyckades')
       }
     } catch (e) {
-      toast.error('Oj, något gick fel: ' + e.message)
+      toast.error(t('common.errorGeneric', { msg: e.message }))
     }
     setCronRunning(false)
   }
@@ -1091,15 +1127,15 @@ function DashboardContent() {
         if (subscription) await subscription.unsubscribe()
         await fetch('/api/push-unsubscribe', { method: 'POST', headers: { 'Content-Type': 'application/json' } })
         setPushActive(false)
-        toast.success('Push-notiser avaktiverade')
+        toast.success(t('dashboard.pushDisabled'))
       } else {
         if (!('Notification' in window)) {
-          toast.error('Push-notiser stöds inte i din webbläsare.')
+          toast.error(t('dashboard.pushUnsupported'))
           return
         }
         const permission = await Notification.requestPermission()
         if (permission !== 'granted') {
-          toast.error('Du måste tillåta push-notiser i webbläsaren.')
+          toast.error(t('dashboard.pushDenied'))
           return
         }
         const registration = await navigator.serviceWorker.register('/service-worker.js')
@@ -1116,19 +1152,55 @@ function DashboardContent() {
         })
         const json = await subRes.json()
         setPushActive(json.active || false)
-        toast.success('Push-notiser aktiverade!')
+        toast.success(t('dashboard.pushEnabled'))
       }
     } catch (e) {
       console.error('push error', e)
-      toast.error('Kunde inte aktivera push-notiser: ' + e.message)
+      toast.error(t('dashboard.pushEnableFailed', { msg: e.message }))
     }
     setPushLoading(false)
   }
 
+  // Load on mount — do NOT gate this on Clerk's `isLoaded`.
+  //
+  // An earlier revision waited for `isLoaded` before fetching, to avoid
+  // racing the post-sign-up session bootstrap. That deadlocked the
+  // page whenever Clerk's client never finishes loading (mismatched
+  // dev-instance keys keep `isLoaded` false forever): no API call was
+  // ever made, `loading` stayed true, and the watchdog below surfaced
+  // the "could not load your dashboard" panel. The server session is
+  // what the API reads anyway — Clerk's client flag is only a hint.
+  // So: fetch immediately (as before), and recover afterwards via the
+  // `isLoaded` effect right below if the first attempt hit an auth race.
   useEffect(() => {
     load()
     loadCronLogs()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // Auth-race recovery. If the mount-time fetch ended in the auth error
+  // panel (401 while the session cookie was still settling) and Clerk
+  // later reports itself ready, retry once. Keyed on `isLoaded` only, so
+  // a page that keeps failing cannot loop.
+  useEffect(() => {
+    if (!isLoaded || !loadError) return
+    setLoadError(null)
+    setLoading(true)
+    load()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLoaded])
+
+  // Watchdog: the skeleton must never be a dead end. If the data fetch
+  // has not settled after 45s (slow dev compile, hung request), surface
+  // the retry panel instead of spinning forever.
+  useEffect(() => {
+    if (!loading || loadError) return
+    const id = setTimeout(() => {
+      setLoadError((prev) => prev || 'timeout')
+      setLoading(false)
+    }, 45_000)
+    return () => clearTimeout(id)
+  }, [loading, loadError])
 
   // Extension presence detector — re-checks the DOM on focus
   // + every second so the install banner disappears the moment
@@ -1231,7 +1303,8 @@ function DashboardContent() {
   // `cfg` stay below the early return — they're plain arithmetic +
   // a config object, not hooks, so the move isn't required for them.
   const now = new Date()
-  const monthLabel = `${monthNames[now.getMonth()]} ${now.getFullYear()}`
+  const monthName = new Intl.DateTimeFormat(locale, { month: 'long' }).format(now)
+  const monthLabel = new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric' }).format(now)
 
   // Round-41 / Part 7 (Sub-feature 3 — AF compliance check):
   // Hoisted out of the JSX IIFE so the React hook (useMemo) lives at
@@ -1273,12 +1346,11 @@ function DashboardContent() {
   const statConfigs = useMemo(
     () => HERO_STATS.map((c) => ({
       ...c,
-      label: c.key === 'this-month'
-        ? `Ansökningar ${monthLabel.split(' ')[0]}`
-        : c.label,
+      label: t(c.labelKey, { month: monthName }),
+      hint: t(c.hintKey),
       value: c.key === 'total' ? (apps || []).length : c.value,
     })),
-    [monthLabel, apps],
+    [monthName, locale, t, apps],
   )
   const pct = Math.min(100, Math.round((pace.applied / pace.target) * 100))
   const pacePct = Math.min(100, Math.round((pace.paceRequired / pace.target) * 100))
@@ -1286,20 +1358,20 @@ function DashboardContent() {
     complete: {
       barCls: 'bg-emerald-500',
       chipCls: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-      label: 'Standardmål uppnått',
-      sub: `Du har skickat ${pace.applied} av ${pace.target} ansökningar ${monthLabel.toLowerCase()}.`,
+      label: t('dashboard.paceComplete'),
+      sub: t('dashboard.paceCompleteSub', { applied: pace.applied, target: pace.target, month: monthName }),
     },
     'on-track': {
       barCls: 'bg-indigo-500',
       chipCls: 'bg-indigo-50 text-indigo-700 border-indigo-200',
-      label: 'I linje med takten',
-      sub: `${pace.applied} av ${pace.target} ansökningar — pace kräver ${pace.paceRequired} vid dag ${pace.elapsedDays}.`,
+      label: t('dashboard.paceOnTrack'),
+      sub: t('dashboard.paceSub', { applied: pace.applied, target: pace.target, required: pace.paceRequired, day: pace.elapsedDays }),
     },
     behind: {
       barCls: 'bg-amber-500',
       chipCls: 'bg-amber-50 text-amber-800 border-amber-200',
-      label: 'Du ligger efter takten',
-      sub: `${pace.applied} av ${pace.target} ansökningar — pace kräver ${pace.paceRequired} vid dag ${pace.elapsedDays}. Skicka fler för att hinna ikapp.`,
+      label: t('dashboard.paceBehind'),
+      sub: t('dashboard.paceSubBehind', { applied: pace.applied, target: pace.target, required: pace.paceRequired, day: pace.elapsedDays }),
     },
   }[pace.status]
 
@@ -1313,6 +1385,29 @@ function DashboardContent() {
   // order on every render; the pre-fix placement (hook after
   // early return) violated this and caused Next.js to render
   // the "Application error" overlay.
+  if (loadError) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+        <div className="max-w-md w-full rounded-xl border border-slate-200 bg-white p-6 text-center shadow-sm">
+          <h1 className="text-lg font-semibold text-slate-900">{t('dashboard.loadErrorTitle')}</h1>
+          <p className="mt-2 text-sm text-slate-600">{t('dashboard.loadErrorBody')}</p>
+          <button
+            type="button"
+            onClick={() => {
+              setLoadError(null)
+              setLoading(true)
+              load()
+            }}
+            data-testid="dashboard-retry"
+            className="mt-5 inline-flex items-center rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+          >
+            {t('common.retry')}
+          </button>
+        </div>
+      </div>
+    )
+  }
+
   if (!isLoaded || loading) {
     return <DashboardLoadingSkeleton />
   }
@@ -1351,7 +1446,7 @@ function DashboardContent() {
         data-saved={saved ? 'true' : 'false'}
         className={
           'inline-flex items-center justify-center w-8 h-8 rounded-md transition ' +
-          'focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ' +
+          'focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 ' +
           (isSaving ? 'opacity-60 cursor-wait' : 'cursor-pointer hover:scale-110 active:scale-95') +
           ' ' +
           (saved ? 'text-amber-500 hover:text-amber-600' : 'text-slate-300 hover:text-amber-400')
@@ -1413,7 +1508,7 @@ function DashboardContent() {
         <div className="container mx-auto px-4 py-8 space-y-8">
           {/* Top banner — next cron time. Re-computed each minute so the
               countdown ticks. Replaced via state tick below. */}
-          <NextCronBanner />
+          <NextCronBanner nextUpdate={t('dashboard.nextUpdate')} cronTagline={t('dashboard.cronTagline')} />
 
           {/* Extension install banner — gates on extension detection so
               we only render the prompt for users who haven't already
@@ -1454,7 +1549,7 @@ function DashboardContent() {
                       target="_blank"
                       rel="noopener noreferrer"
                       data-testid="extension-install-link"
-                      className="inline-flex items-center gap-1.5 h-8 px-3 rounded-md bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold transition-colors"
+                      className="inline-flex items-center gap-1.5 h-8 px-3 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors"
                     >
                       Installera från Chrome Web Store
                     </a>
@@ -1462,7 +1557,7 @@ function DashboardContent() {
                     <Link
                       href={EXTENSION_STORE_URL}
                       data-testid="extension-install-link"
-                      className="inline-flex items-center gap-1.5 h-8 px-3 rounded-md bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold transition-colors"
+                      className="inline-flex items-center gap-1.5 h-8 px-3 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors"
                     >
                       Installera (steg-för-steg)
                     </Link>
@@ -1494,9 +1589,9 @@ function DashboardContent() {
             <div className="absolute inset-0 bg-gradient-to-br from-indigo-400/20 via-transparent to-blue-400/10 animate-hero-sheen motion-reduce:animate-none pointer-events-none" aria-hidden="true" />
             <div className="relative flex flex-col md:flex-row md:items-center md:justify-between gap-4">
               <div>
-                <div className="text-sm text-indigo-200 mb-1">Din AI-assistent</div>
-                <h1 className="text-3xl font-bold">Redo för nästa ansökan</h1>
-                <p className="text-indigo-100 mt-1">Klicka nedan för att låta AI:n förbereda ett personligt brev — klart att skicka på 10 sekunder.</p>
+                <div className="text-sm text-indigo-200 mb-1">{t('dashboard.assistantLabel')}</div>
+                <h1 className="text-3xl font-bold">{t('dashboard.heroTitle')}</h1>
+                <p className="text-indigo-100 mt-1">{t('dashboard.heroSub')}</p>
               {/* Part 7: "Förberedd för Arbetsförmedlingen" pill.
                   Pure-client check via isPreparedForAF. When the
                   profile has every AF-required field set, render a
@@ -1511,9 +1606,9 @@ function DashboardContent() {
                       <span
                         data-testid="af-ready-pill"
                         className="absolute top-3 right-3 inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-emerald-300 bg-emerald-50/95 text-emerald-800 text-[10px] font-semibold"
-                        title="Profilen är komplett — redo för Arbetsförmedlingen."
+                        title={t('dashboard.afReadyTitle')}
                       >
-                        ✓ Redo för AF
+                        {t('dashboard.afReady')}
                       </span>
                     )
                   }
@@ -1521,9 +1616,9 @@ function DashboardContent() {
                     <span
                       data-testid="af-ready-pill"
                       className="absolute top-3 right-3 inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-amber-300 bg-amber-50/95 text-amber-900 text-[10px] font-semibold"
-                      title={`Saknar ${af.missing.length} fält för AF — fyll i dem i /settings.`}
+                      title={t('dashboard.afMissingTitle', { n: af.missing.length })}
                     >
-                      {af.missing.length} fält kvar för AF
+                      {t('dashboard.afMissing', { n: af.missing.length })}
                     </span>
                   )
                 } catch (_) { return null }
@@ -1535,7 +1630,7 @@ function DashboardContent() {
                 onClick={runAssistant}
                 className={`bg-white text-indigo-700 hover:bg-indigo-50 h-12 px-6 shrink-0 shadow-lg shadow-indigo-900/20 transition-all hover:scale-[1.02] active:scale-[0.98] ${!applying && !hasCoverLetters ? 'animate-cta-pulse motion-reduce:animate-none' : ''}`}
               >
-                {applying ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> AI-assistenten arbetar...</> : <><Rocket className="w-4 h-4 mr-2" /> Kör AI-assistenten nu</>}
+                {applying ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> {t('dashboard.assistantWorking')}</> : <><Rocket className="w-4 h-4 mr-2" /> {t('dashboard.runAssistant')}</>}
               </Button>
             </div>
           </div>
@@ -1544,20 +1639,20 @@ function DashboardContent() {
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <Zap className="w-5 h-5 text-amber-600" />
-                Automatisk AI-assistent (Cron)
+                {t('dashboard.cronTitle')}
               </CardTitle>
-              <CardDescription>Körs varje dag kl. 09:00 CET — letar fram matchande jobb och förbereder ansökningar för aktiva prenumeranter</CardDescription>
+              <CardDescription>{t('dashboard.cronDesc')}</CardDescription>
             </CardHeader>
             <CardContent>
               <div className="flex items-center gap-3 mb-4">
                 <Button onClick={runCronNow} disabled={cronRunning} variant="outline" size="sm">
-                  {cronRunning ? <><Loader2 className="w-3 h-3 mr-1 animate-spin" /> Kör cron...</> : <><Zap className="w-3 h-3 mr-1" /> Kör Cron Nu (test)</>}
+                  {cronRunning ? <><Loader2 className="w-3 h-3 mr-1 animate-spin" /> {t('dashboard.cronRunning')}</> : <><Zap className="w-3 h-3 mr-1" /> {t('dashboard.cronRun')}</>}
                 </Button>
-                <span className="text-xs text-slate-500">Manuell trigger</span>
+                <span className="text-xs text-slate-500">{t('dashboard.manualTrigger')}</span>
               </div>
               {cronLogs.length > 0 && (
                 <div className="mt-4">
-                  <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Senaste cron-loggar</div>
+                  <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">{t('dashboard.recentLogs')}</div>
                   <div className="space-y-2 max-h-64 overflow-y-auto">
                     {cronLogs.slice(0, 10).map((log, i) => (
                       <div key={i} className="flex items-start gap-2 p-2 rounded bg-slate-50 border border-slate-100 text-xs">
@@ -1566,8 +1661,8 @@ function DashboardContent() {
                             <span className={`font-medium ${log.status === 'success' ? 'text-emerald-700' : log.status === 'skipped' ? 'text-amber-700' : 'text-red-700'}`}>{log.status}</span>
                             {log.job && <span className="text-slate-600">{log.job.company} — {log.job.title}</span>}
                           </div>
-                          {log.reason && <div className="text-slate-500">Anledning: {log.reason}</div>}
-                          {log.error && <div className="text-red-600">Fel: {log.error}</div>}
+                          {log.reason && <div className="text-slate-500">{t('dashboard.reason')} {log.reason}</div>}
+                          {log.error && <div className="text-red-600">{t('dashboard.errLabel')} {log.error}</div>}
                           <div className="text-slate-400 mt-0.5">{log.startedAt ? fmtDate(log.startedAt) : log.ranAt ? fmtDate(log.ranAt) : '—'}</div>
                         </div>
                       </div>
@@ -1593,15 +1688,15 @@ function DashboardContent() {
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <Bell className={`w-5 h-5 ${pushActive ? 'text-emerald-600' : 'text-slate-400'}`} />
-                Push-notiser
+                {t('dashboard.pushTitle')}
               </CardTitle>
-              <CardDescription>Få notiser när AI hittar ett matchande jobb</CardDescription>
+              <CardDescription>{t('dashboard.pushDesc')}</CardDescription>
             </CardHeader>
             <CardContent>
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
                   <div className={`w-3 h-3 rounded-full ${pushActive ? 'bg-emerald-500' : 'bg-slate-300'}`} />
-                  <span className="text-sm">{pushActive ? 'Aktiva' : 'Inaktiva'}</span>
+                  <span className="text-sm">{pushActive ? t('dashboard.pushActive') : t('dashboard.pushInactive')}</span>
                 </div>
                 <Button
                   onClick={togglePush}
@@ -1611,11 +1706,11 @@ function DashboardContent() {
                   className={pushActive ? '' : 'bg-indigo-600 hover:bg-indigo-700 text-white'}
                 >
                   {pushLoading ? (
-                    <><Loader2 className="w-3 h-3 mr-1 animate-spin" /> Laddar...</>
+                    <><Loader2 className="w-3 h-3 mr-1 animate-spin" /> {t('common.loading')}</>
                   ) : pushActive ? (
-                    <><BellOff className="w-3 h-3 mr-1" /> Avaktivera</>
+                    <><BellOff className="w-3 h-3 mr-1" /> {t('dashboard.pushDisable')}</>
                   ) : (
-                    <><Bell className="w-3 h-3 mr-1" /> Aktivera push-notiser</>
+                    <><Bell className="w-3 h-3 mr-1" /> {t('dashboard.pushEnable')}</>
                   )}
                 </Button>
               </div>
@@ -1624,8 +1719,8 @@ function DashboardContent() {
 
           <Card className="border-0 shadow-sm mb-8" data-testid="aktivitetsrapport-card">
             <CardHeader>
-              <CardTitle className="text-lg">Aktivitetsrapport — {monthLabel}</CardTitle>
-              <CardDescription>Färdig att skicka till Arbetsförmedlingen</CardDescription>
+              <CardTitle className="text-lg">{t('dashboard.reportTitle')} — {monthLabel}</CardTitle>
+              <CardDescription>{t('dashboard.reportDesc')}</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               {/* Round-41 / Part 7 (Sub-feature 3 — AF compliance check).
@@ -1648,7 +1743,7 @@ function DashboardContent() {
                           data-testid="af-compliance-summary"
                           className="text-sm text-slate-700"
                         >
-                          {pace.applied} ansökningar denna period
+                          {t('dashboard.appliedThisPeriod', { n: pace.applied })}
                         </span>
                         <span
                           data-testid="af-compliance-chip"
@@ -1662,7 +1757,7 @@ function DashboardContent() {
                         className="bg-slate-900 hover:bg-slate-800"
                         data-testid="af-compliance-download"
                       >
-                        <Download className="w-4 h-4 mr-2" /> Ladda ner PDF
+                        <Download className="w-4 h-4 mr-2" /> {t('dashboard.downloadPdf')}
                       </Button>
                     </div>
                     {/* Progress bar with pace-marker overlay. The
@@ -1680,7 +1775,7 @@ function DashboardContent() {
                       aria-valuenow={pace.applied}
                       aria-valuemin={0}
                       aria-valuemax={pace.target}
-                      aria-label={`AF compliance: ${pace.applied} av ${pace.target} ansökningar`}
+                      aria-label={t('dashboard.afComplianceAria', { applied: pace.applied, target: pace.target })}
                       data-testid="af-compliance-bar"
                     >
                       <div
@@ -1701,7 +1796,7 @@ function DashboardContent() {
                       data-testid="af-compliance-disclaimer"
                       className="text-[11px] text-slate-500 leading-relaxed"
                     >
-                      {cfg.sub} Detta är AF:s <strong>standardmål på 14 ansökningar/månad</strong> — du ansvarar själv för att din individuella handlingsplan uppfylls. Kontrollera alltid mot AF:s aktuella krav.
+                      {cfg.sub} {t('dashboard.paceDisclaimer')}
                     </p>
               </div>
             </CardContent>
@@ -1726,7 +1821,7 @@ function DashboardContent() {
                     disabled={connectingExtension}
                     data-testid="extension-connect-button"
                     data-extension-alive={extensionAlive ? 'true' : 'false'}
-                    className="bg-amber-500 hover:bg-amber-600 text-white"
+                    className="bg-slate-900 hover:bg-slate-800 text-white"
                   >
                     {connectingExtension ? (
                       <>Ansluter…</>
@@ -1765,9 +1860,8 @@ function DashboardContent() {
           )}
 
           <Card className="border-0 shadow-sm mb-8 overflow-hidden relative">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2"><Briefcase className="w-5 h-5 text-indigo-600" /> Lediga jobb för dig</CardTitle>
-              <CardDescription>Matchade mot din profil från Arbetsförmedlingen — AI förbereder ansökan, du skickar</CardDescription>
+            <CardHeader>                  <CardTitle className="flex items-center gap-2"><Briefcase className="w-5 h-5 text-indigo-600" /> {t('dashboard.jobsTitle')}</CardTitle>
+                  <CardDescription>{t('dashboard.jobsDesc')}</CardDescription>
             </CardHeader>
             <CardContent>
               {jobsLoading ? (
@@ -1784,8 +1878,7 @@ function DashboardContent() {
                     </div>
                   ))}
                 </div>
-              ) : availableJobs.length === 0 ? (
-                <div className="text-center py-8 text-slate-500"><Briefcase className="w-8 h-8 mx-auto mb-2 text-slate-300" /><p className="text-sm">Inga lediga jobb hittades just nu</p></div>
+              ) : availableJobs.length === 0 ? (                    <div className="text-center py-8 text-slate-500"><Briefcase className="w-8 h-8 mx-auto mb-2 text-slate-300" /><p className="text-sm">{t('dashboard.noAvailableJobs')}</p></div>
               ) : (
                 <div className="space-y-5">
                   {/* Bug #2: loose-query banner. Renders only when the
@@ -1804,7 +1897,7 @@ function DashboardContent() {
                     >
                       <span className="inline-block w-2 h-2 rounded-full bg-amber-500 mt-1 shrink-0" aria-hidden="true" />
                       <span>
-                        <strong>Visar alla jobb</strong> &mdash; justera dina preferenser för bättre matchning.{' '}
+                        <strong>{t('dashboard.viewAll')}</strong> &mdash; {t('dashboard.adjustPrefs')}.{' '}
                         <Link
                           href="/settings"
                           className="underline underline-offset-2 hover:text-amber-900"
@@ -1841,7 +1934,7 @@ function DashboardContent() {
                           onClick={() => setForceAllSweden(v => !v)}
                           data-testid="jobs-location-toggle"
                         >
-                          {forceAllSweden ? 'Tillbaka till dina orter' : 'Behåll alla jobb'}
+                          {forceAllSweden ? t('dashboard.backToLocations') : t('dashboard.keepAll')}
                         </button>
                       </span>
                     </div>
@@ -1997,18 +2090,18 @@ function DashboardContent() {
                                   })
                                   const json = await res.json().catch(() => ({}))
                                   if (res.ok && json.ok) {
-                                    toast.success('Sparad till JobbPiloten — syns på dashboard.')
+                                    toast.success(t('dashboard.savedToApp'))
                                   } else {
                                     toast.error(json.error || 'Kunde inte spara.')
                                   }
                                 } catch (err) {
-                                  toast.error('Kunde inte spara: ' + err.message)
+                                  toast.error(t('dashboard.saveFailed', { msg: err.message }))
                                 }
                               }}
                               data-testid="save-job-mobile"
                               className="mt-2 w-full h-7 text-[11px] text-slate-500 hover:text-amber-700 hover:bg-amber-50 md:opacity-0 md:translate-y-1 md:group-hover:opacity-100 md:group-hover:translate-y-0 md:group-focus-within:opacity-100 md:group-focus-within:translate-y-0 transition-all duration-200"
                             >
-                              <Star className="w-3 h-3 mr-1" /> Spara till JobbPiloten
+                              <Star className="w-3 h-3 mr-1" /> {t('dashboard.saveToAppButton')}
                             </Button>
                           </motion.div>
                         ))}
@@ -2020,8 +2113,8 @@ function DashboardContent() {
                       logo + meta + CTA. Header row signals that these are the
                       additional matches beyond the three highlights above. */}
                   {availableJobs.length > 3 && (
-                    <div className="space-y-2 pt-2 border-t border-slate-100">
-                      <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 pt-3">Fler matchningar</div>
+                    <div className="space-y-2 pt-2 border-t border-slate-100" data-testid="more-matches-list">
+                      <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 pt-3">{t('dashboard.moreMatches')}</div>
                       <div className="space-y-2">
                         {availableJobs.slice(3).map((job, idx) => (
                           <motion.div
@@ -2039,7 +2132,7 @@ function DashboardContent() {
                                   <span>·</span>
                                   <span className="flex items-center gap-1"><MapPin className="w-3 h-3" /> {job.location}</span>
                                   {job.matchesUserLocation && (
-                                    <span data-testid="job-matches-user-location-compact" className="text-emerald-700 font-medium">· ✓ matchar din ort</span>
+                                    <span data-testid="job-matches-user-location-compact" className="text-emerald-700 font-medium">· ✓ {t('dashboard.matchesLocation')}</span>
                                   )}
                                 </div>
                               </div>
@@ -2050,7 +2143,7 @@ function DashboardContent() {
                               onClick={() => openPrepModal(job)}
                               className="shrink-0 bg-indigo-600 hover:bg-indigo-700 text-white transition-all hover:scale-[1.03] active:scale-[0.97]"
                             >
-                              {applyingJobId === job.id ? <><Loader2 className="w-3 h-3 mr-1 animate-spin" /> Förbereder...</> : <><ExternalLink className="w-3 h-3 mr-1" /> Gå till ansökan</>}
+                              {applyingJobId === job.id ? <><Loader2 className="w-3 h-3 mr-1 animate-spin" /> {t('dashboard.preparing')}</> : <><ExternalLink className="w-3 h-3 mr-1" /> {t('dashboard.goToApplicationButton')}</>}
                             </Button>
                           </motion.div>
                         ))}
@@ -2086,12 +2179,12 @@ function DashboardContent() {
                           className="min-w-[180px]"
                         >
                           {loadingMore
-                            ? <><Loader2 className="w-3 h-3 mr-1.5 animate-spin" /> Laddar...</>
-                            : <>Visa fler jobb</>}
+                            ? <><Loader2 className="w-3 h-3 mr-1.5 animate-spin" /> {t('dashboard.loadingJobs')}</>
+                            : <>{t('dashboard.loadMoreJobs')}</>}
                         </Button>
                       )}
                       <p className="text-[11px] text-slate-400" data-testid="jobs-load-more-hint">
-                        Visar {availableJobs.length} jobb just nu{serverHasMore ? '' : ' — alla hämtade'}
+                        {t('dashboard.nowShowing', { n: availableJobs.length })}{serverHasMore ? '' : ` ${t('dashboard.allFetched')}`}
                       </p>
                     </div>
                   )}
@@ -2115,12 +2208,12 @@ function DashboardContent() {
             <CardHeader>
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <div>
-                  <CardTitle>Ansökningar</CardTitle>
-                  <CardDescription>Ansökningshistorik</CardDescription>
+                  <CardTitle>{t('dashboard.applicationsHeading')}</CardTitle>
+                  <CardDescription>{t('dashboard.applicationsHistoryHeading')}</CardDescription>
                 </div>
                 <div
                   role="tablist"
-                  aria-label="Filtrera ansökningar"
+                  aria-label={t('dashboard.filterApplications')}
                   className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1 self-start sm:self-auto"
                 >
                   {FILTERS.map(f => {
@@ -2139,7 +2232,7 @@ function DashboardContent() {
                             : 'px-3 py-1 rounded-md text-xs font-medium text-slate-600 hover:text-slate-900 transition-colors'
                         }
                       >
-                        {f.label}
+                        {t(f.labelKey)}
                         <span className={`ml-1.5 ${active ? 'text-slate-500' : 'text-slate-400'}`}>· {count}</span>
                       </button>
                     )
@@ -2152,10 +2245,10 @@ function DashboardContent() {
                   mobile list. Same per-filter copy as before, just hoisted out. */}
               {filteredApps.length === 0 && (() => {
                 const EMPTY = {
-                  all:         { Icon: Briefcase, title: 'Inga jobb hittades just nu.',                sub: 'Kom tillbaka imorgon kl 09:00!' },
-                  not_applied: { Icon: Rocket,   title: 'Du har sökt alla jobb! 🎉',                 sub: 'AI-assistenten har inget kvar att förbereda för dig just nu.' },
-                  applied:     { Icon: Send,     title: 'Inga sökta jobb än',                       sub: 'Börja söka — använd “Kör AI-assistenten nu” eller välj ett jobb i “Lediga jobb för dig”.' },
-                  saved:       { Icon: Star,     title: 'Inga sparade ansökningar.',                sub: 'Klicka på stjärnan i en rad för att spara den här.' },
+                  all: { Icon: Briefcase, title: 'dashboard.emptyAllTitle', sub: 'dashboard.emptyAllSub' },
+                  not_applied: { Icon: Rocket, title: 'dashboard.emptyNotAppliedTitle', sub: 'dashboard.emptyNotAppliedSub' },
+                  applied: { Icon: Send, title: 'dashboard.emptyAppliedTitle', sub: 'dashboard.emptyAppliedSub' },
+                  saved: { Icon: Star, title: 'dashboard.emptySavedTitle', sub: 'dashboard.emptySavedSub' },
                 }
                 const cfg = EMPTY[appFilter] || EMPTY.all
                 const Icon = cfg.Icon
@@ -2169,8 +2262,8 @@ function DashboardContent() {
                     <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center mb-3">
                       <Icon className="w-6 h-6 text-slate-400" aria-hidden="true" />
                     </div>
-                    <h4 className="text-sm font-semibold text-slate-900">{cfg.title}</h4>
-                    <p className="text-xs text-slate-500 mt-1 leading-relaxed">{cfg.sub}</p>
+                    <h4 className="text-sm font-semibold text-slate-900">{t(cfg.title)}</h4>
+                    <p className="text-xs text-slate-500 mt-1 leading-relaxed">{t(cfg.sub)}</p>
                     {appFilter === 'saved' && (
                       <button
                         type="button"
@@ -2178,7 +2271,7 @@ function DashboardContent() {
                         data-testid="empty-saved-cta"
                         className="mt-4 inline-flex items-center gap-1.5 h-9 px-4 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm transition-all hover:scale-[1.03] active:scale-[0.97]"
                       >
-                        <Search className="w-3.5 h-3.5" /> Hitta jobb
+                        <Search className="w-3.5 h-3.5" /> {t('dashboard.findJobs')}
                       </button>
                     )}
                   </div>
@@ -2500,7 +2593,7 @@ function DashboardContent() {
                             className
                           }
                           data-testid="open-application-page"
-                          data-url-source={prepAppUrl.source}
+                          data-url-source={prepAppUrl?.source}
                           title={title}
                         >
                           <Icon className="w-4 h-4 mr-2" />
@@ -2528,7 +2621,7 @@ function DashboardContent() {
                         target="_blank"
                         rel="noopener noreferrer"
                         data-testid="open-application-page-fallback"
-                        className="inline-flex items-center justify-center h-10 px-4 rounded-md border border-amber-300 bg-white text-sm font-medium text-amber-700 hover:bg-amber-50 hover:text-amber-800 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 flex-1"
+                        className="inline-flex items-center justify-center h-10 px-4 rounded-md border border-amber-300 bg-white text-sm font-medium text-amber-700 hover:bg-amber-50 hover:text-amber-800 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 flex-1"
                       >
                         <Search className="w-4 h-4 mr-2" />
                         Sök jobbet
@@ -2594,22 +2687,19 @@ function DashboardContent() {
 const HERO_STATS = [
   {
     key: 'saved',
-    label: 'Sparade jobb denna period',
-    // Round-94: hover hint (Task 4D) — a mini tooltip explaining what
-    // the number means, so a user who hasn't memorised the period
-    // contract can self-serve instead of guessing.
-    hint: 'Jobb du sparat för att söka senare, räknade de senaste 30 dagarna.',
+    labelKey: 'dashboard.statSavedLabel',
+    hintKey: 'dashboard.statSavedHint',
     trendMatch: (a) => a.saved === true,
     timestampKey: 'savedAt',
     showTrend: true,
     Icon: Star,
     gradient: 'from-amber-500/10 via-amber-500/5 to-orange-500/10',
-    iconWrap: 'bg-amber-100 text-amber-700',
+    iconWrap: 'bg-slate-100 text-slate-700',
   },
   {
     key: 'this-month',
-    label: '', // monthLabel-derived, filled in statConfigs
-    hint: 'Ansökningar skickade den här kalendermånaden — antalet som räknas mot AF:s 14/månad-mål.',
+    labelKey: 'dashboard.statMonthLabel',
+    hintKey: 'dashboard.statMonthHint',
     trendMatch: (a) => a.status === 'applied' || a.status === 'user-sent',
     timestampKey: 'appliedAt',
     showTrend: true,
@@ -2619,9 +2709,9 @@ const HERO_STATS = [
   },
   {
     key: 'total',
-    label: 'Totalt antal',
+    labelKey: 'dashboard.statTotalLabel',
     value: 0, // filled in statConfigs from apps.length
-    hint: 'Alla ansökningar du någonsin registrerat i JobbPiloten — livstidssiffra, ingen period.',
+    hintKey: 'dashboard.statTotalHint',
     showTrend: false,
     Icon: Briefcase,
     gradient: 'from-blue-500/10 via-blue-500/5 to-cyan-500/10',
@@ -2629,8 +2719,8 @@ const HERO_STATS = [
   },
   {
     key: 'confirmed',
-    label: 'Bekräftade av AF denna period',
-    hint: 'Ansökningar Arbetsförmedlingen bekräftat (status “bekräftad”) de senaste 30 dagarna.',
+    labelKey: 'dashboard.statConfirmedLabel',
+    hintKey: 'dashboard.statConfirmedHint',
     trendMatch: (a) => a.status === 'confirmed',
     timestampKey: 'appliedAt',
     showTrend: true,

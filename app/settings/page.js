@@ -44,6 +44,7 @@ import { SUPPORT_EMAIL, VAPID_PUBLIC_KEY, EXTENSION_PUBLISHED, EXTENSION_STORE_U
 import { STYLE_PRESETS, resolveStylePreset } from '@/lib/style-presets.mjs'
 import { detectCvFormattingIssues } from '@/lib/ats-keywords'
 import { findStyleInconsistencies, renderInconsistencyCopy } from '@/lib/style-consistency'
+import { useT } from '@/components/LanguageProvider'
 // 2026-07-16 (Round-12) — Auto-fill field registry. Single source of
 // truth for the 16 new fields the extension's FIELD_PATTERNS dispatch
 // on. lib/extension-profile.js#buildExtensionProfile imports the same
@@ -623,7 +624,7 @@ function ProfilePictureSection({ profile, value, onChange, collectedAvatars = []
                 title={`${entry.name} — klicka för att välja`}
                 className={
                   'group flex flex-col items-center gap-1.5 p-2 rounded-lg border transition-all ' +
-                  'focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ' +
+                  'focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 ' +
                   (isSelected
                     ? 'border-amber-400 bg-amber-50 ring-[3px] ring-amber-300 scale-[1.05] shadow-sm'
                     : 'border-slate-200 hover:border-amber-300 hover:bg-amber-50/40 hover:scale-[1.05] hover:shadow-md')
@@ -668,7 +669,7 @@ function ProfilePictureSection({ profile, value, onChange, collectedAvatars = []
                 if (file) handleFile(file)
               }}
               onDragOver={(e) => e.preventDefault()}
-              className="rounded-lg border-2 border-dashed border-slate-300 bg-slate-50/60 hover:border-amber-400 hover:bg-amber-50/40 px-4 py-7 text-center cursor-pointer transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+              className="rounded-lg border-2 border-dashed border-slate-300 bg-slate-50/60 hover:border-amber-400 hover:bg-amber-50/40 px-4 py-7 text-center cursor-pointer transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
               data-testid="settings-pp-dropzone"
             >
               <div className="mx-auto w-12 h-12 rounded-full bg-amber-100 flex items-center justify-center mb-3">
@@ -759,6 +760,7 @@ function ProfilePictureSection({ profile, value, onChange, collectedAvatars = []
 }
 
 function ProfileEditor({ profile, onSaved }) {
+  const t = useT()
   // Form state. `jobTitles` and `locations` are kept as comma-separated
   // strings (single text input) — split into arrays only at save time.
   // The coercion `profile -> form` shape lives in `formFromProfile` so
@@ -790,11 +792,11 @@ function ProfileEditor({ profile, onSaved }) {
         body: JSON.stringify({ summary: form.cvSummary, focus: 'resultat' }),
       })
       const json = await res.json().catch(() => ({}))
-      if (!res.ok || !json.ok) throw new Error(json.error || 'Kunde inte förbättra.')
+      if (!res.ok || !json.ok) throw new Error(json.error || t('settings.errEnhance', { msg: '' }))
       setField('cvSummary', String(json.enhanced || form.cvSummary))
-      toast.success(`Förbättrad (${json.source || 'pure'}). Granska och spara.`)
+      toast.success(t('settings.enhanced', { source: json.source || 'pure' }))
     } catch (err) {
-      toast.error('Kunde inte förbättra: ' + err.message)
+      toast.error(t('settings.errEnhance', { msg: err.message }))
     } finally {
       setEnhancingCv(false)
     }
@@ -904,13 +906,13 @@ function ProfileEditor({ profile, onSaved }) {
       })
       const json = await res.json().catch(() => ({}))
       if (!res.ok || !json.ok) {
-        toast.error(json.error || 'Kunde inte spara ändringarna')
+        toast.error(json.error || t('settings.errSave'))
         return
       }
-      toast.success(`Profil uppdaterad (${json.updated ?? Object.keys(patch).length} fält)`)
+      toast.success(t('settings.profileUpdated', { n: json.updated ?? Object.keys(patch).length }))
       onSaved?.()
     } catch (err) {
-      toast.error('Oj, något gick fel: ' + err.message)
+      toast.error(t('common.errorGeneric', { msg: err.message }))
     } finally {
       setSaving(false)
     }
@@ -940,7 +942,7 @@ function ProfileEditor({ profile, onSaved }) {
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="space-y-1.5">
-            <Label htmlFor="fullName">Fullständigt namn</Label>
+            <Label htmlFor="fullName">{t('settings.fullName')}</Label>
             <Input
               id="fullName"
               data-testid="settings-fullName"
@@ -1031,7 +1033,7 @@ function ProfileEditor({ profile, onSaved }) {
               field above) so the user can paste a foreign-issued
               case id if their AF-handläggare uses one. */}
           <div className="sm:col-span-2 space-y-1.5">
-            <Label htmlFor="afCaseNumber">Arbetsförmedlingens ärendenummer (valfritt)</Label>
+            <Label htmlFor="afCaseNumber">{t('settings.afCaseNumber')}</Label>
             <Input
               id="afCaseNumber"
               data-testid="settings-afCaseNumber"
@@ -1039,7 +1041,7 @@ function ProfileEditor({ profile, onSaved }) {
               onChange={(e) => setField('afCaseNumber', e.target.value)}
               placeholder="t.ex. 2024-12345"
             />
-            <p className="text-[10px] text-slate-500">Visas i din Aktivitetsrapport så AF kan koppla rapporten till ditt ärende.</p>
+            <p className="text-[10px] text-slate-500">{t('settings.afCaseHint')}</p>
           </div>
         </div>
       </section>
@@ -1048,11 +1050,11 @@ function ProfileEditor({ profile, onSaved }) {
       <section className="space-y-4">
         <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
           <Briefcase className="w-4 h-4 text-indigo-600" />
-          <h3 className="text-sm font-semibold text-slate-900">Karriärprofil</h3>
+          <h3 className="text-sm font-semibold text-slate-900">{t('settings.careerProfile')}</h3>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="space-y-1.5 sm:col-span-2">
-            <Label htmlFor="jobTitles">Önskade jobbtitlar (komma-separerade)</Label>
+            <Label htmlFor="jobTitles">{t('settings.jobTitles')}</Label>
             <Input
               id="jobTitles"
               data-testid="settings-jobTitles"
@@ -1062,7 +1064,7 @@ function ProfileEditor({ profile, onSaved }) {
             />
           </div>
           <div className="space-y-1.5 sm:col-span-2">
-            <Label htmlFor="locations">Önskade orter (komma-separerade)</Label>
+            <Label htmlFor="locations">{t('settings.locations')}</Label>
             <Input
               id="locations"
               data-testid="settings-locations"
@@ -1072,7 +1074,7 @@ function ProfileEditor({ profile, onSaved }) {
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="salaryMin">Minimilön (kr/mån)</Label>
+            <Label htmlFor="salaryMin">{t('settings.salaryMin')}</Label>
             <Input
               id="salaryMin"
               type="number"
@@ -1084,10 +1086,10 @@ function ProfileEditor({ profile, onSaved }) {
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="experience">Erfarenhetsnivå</Label>
+            <Label htmlFor="experience">{t('settings.experience')}</Label>
             <Select value={form.experience} onValueChange={(v) => setField('experience', v)}>
               <SelectTrigger id="experience" data-testid="settings-experience">
-                <SelectValue placeholder="Välj nivå" />
+                <SelectValue placeholder={t('settings.chooseLevel')} />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="Junior">Junior</SelectItem>
@@ -1100,17 +1102,17 @@ function ProfileEditor({ profile, onSaved }) {
             <Label htmlFor="workPreference">Arbetsform</Label>
             <Select value={form.workPreference} onValueChange={(v) => setField('workPreference', v)}>
               <SelectTrigger id="workPreference" data-testid="settings-workPreference">
-                <SelectValue placeholder="Välj arbetsform" />
+                <SelectValue placeholder={t('settings.chooseWorkType')} />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="remote">Distansarbete</SelectItem>
                 <SelectItem value="hybrid">Hybrid</SelectItem>
-                <SelectItem value="onsite">På plats</SelectItem>
+                <SelectItem value="onsite">{t('settings.onsite')}</SelectItem>
               </SelectContent>
             </Select>
           </div>
           <div className="space-y-2 sm:col-span-2">
-            <Label>Anställningstyp (välj en eller flera)</Label>
+            <Label>{t('settings.employmentType')}</Label>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2" data-testid="settings-employmentType">
               {EMPLOYMENT_TYPE_OPTIONS.map((opt) => {
                 const isChecked = Array.isArray(form.employmentType) && form.employmentType.includes(opt.value)
@@ -1222,7 +1224,7 @@ function ProfileEditor({ profile, onSaved }) {
               title={(form.cvSummary || '').trim().length < 50 ? 'Minst 50 tecken krävs för att förbättra.' : 'Förbättra formuleringen med AI (resultatfokus).'}
               className="text-xs"
             >
-              {enhancingCv ? <><Loader2 className="w-3 h-3 mr-1 animate-spin" /> Förbättrar...</> : <><Sparkles className="w-3 h-3 mr-1" /> Förbättra formulering</>}
+              {enhancingCv ? <><Loader2 className="w-3 h-3 mr-1 animate-spin" /> {t('settings.improving')}</> : <><Sparkles className="w-3 h-3 mr-1" /> {t('settings.improveWording')}</>}
             </Button>
             <a
               href="/api/cv-pdf"
@@ -1315,7 +1317,7 @@ function ProfileEditor({ profile, onSaved }) {
       <section className="space-y-4" data-testid="settings-round12-autofill">
         <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
           <ListChecks className="w-4 h-4 text-indigo-600" />
-          <h3 className="text-sm font-semibold text-slate-900">Auto-fill-inställningar</h3>
+          <h3 className="text-sm font-semibold text-slate-900">{t('settings.autoFillSettings')}</h3>
         </div>
         <p className="text-xs text-slate-500 -mt-1 leading-relaxed">
           Dessa fält styr hur JobbPiloten-tillägget fyller i ansökningsformulär åt dig.
@@ -1364,7 +1366,7 @@ function ProfileEditor({ profile, onSaved }) {
             <Label htmlFor="industry">Bransch</Label>
             <Select value={form.industry || ''} onValueChange={handleIndustryChange}>
               <SelectTrigger id="industry" data-testid="settings-industry">
-                <SelectValue placeholder="Välj bransch" />
+                <SelectValue placeholder={t('settings.chooseIndustry')} />
               </SelectTrigger>
               <SelectContent>
                 {INDUSTRIES.map((ind) => (
@@ -1395,8 +1397,8 @@ function ProfileEditor({ profile, onSaved }) {
             above (same single source: lib/field-taxonomy.js
             UNIVERSAL_FIELDS). */}
         <div className="pt-3 border-t border-dashed border-slate-200 space-y-2" data-testid="settings-universal-block">
-          <Label className="text-sm font-semibold text-slate-800">Universella fält</Label>
-          <p className="text-[10px] text-slate-500">Fält som fylls i vid varje ansökan — status nedan visar vad som finns på din profil.</p>
+          <Label className="text-sm font-semibold text-slate-800">{t('settings.universalFields')}</Label>
+          <p className="text-[10px] text-slate-500">{t('settings.universalHint')}</p>
           <ul className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-1">
             {UNIVERSAL_FIELDS.map((f) => {
               const val = resolveUniversalProfileValue(profile, f.key)
@@ -1419,7 +1421,7 @@ function ProfileEditor({ profile, onSaved }) {
             ("+46") has room to breathe. */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-dashed border-slate-200">
           <div className="space-y-1.5">
-            <Label htmlFor="yearsExperience">År av erfarenhet</Label>
+            <Label htmlFor="yearsExperience">{t('settings.yearsExperience')}</Label>
             <Input
               id="yearsExperience"
               type="number"
@@ -1441,7 +1443,7 @@ function ProfileEditor({ profile, onSaved }) {
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="dateOfBirth">Födelsedatum</Label>
+            <Label htmlFor="dateOfBirth">{t('settings.dateOfBirth')}</Label>
             <Input
               id="dateOfBirth"
               type="date"
@@ -1451,10 +1453,10 @@ function ProfileEditor({ profile, onSaved }) {
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="gender">Kön</Label>
+            <Label htmlFor="gender">{t('settings.gender')}</Label>
             <Select value={form.gender} onValueChange={(v) => setField('gender', v)}>
               <SelectTrigger id="gender" data-testid="settings-gender">
-                <SelectValue placeholder="Välj kön" />
+                <SelectValue placeholder={t('settings.chooseGender')} />
               </SelectTrigger>
               <SelectContent>
                 {ROUND12_GENDER_OPTIONS.map((opt) => (
@@ -1490,7 +1492,7 @@ function ProfileEditor({ profile, onSaved }) {
         {/* Skills multi-select — chips layout matching the
             anställningstyp grid above for visual consistency. */}
         <div className="space-y-2 pt-3 border-t border-dashed border-slate-200">
-          <Label>Kompetenser (välj alla som gäller)</Label>
+          <Label>{t('settings.skills')}</Label>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2" data-testid="settings-skills">
             {ROUND12_SKILL_OPTIONS.map((skill) => {
               const isChecked = Array.isArray(form.skills) && form.skills.includes(skill)
@@ -1559,8 +1561,8 @@ function ProfileEditor({ profile, onSaved }) {
       <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-100">
         <div className="text-xs text-slate-500">
           {dirty
-            ? <>Du har <strong className="text-indigo-600">{Object.keys(patch).length}</strong> osparade ändringar.</>
-            : 'Alla ändringar är sparade.'}
+            ? t('settings.unsavedCount', { n: Object.keys(patch).length })
+            : t('settings.savedAll')}
         </div>
         <div className="flex items-center gap-2">
           <Button variant="outline" size="sm" onClick={handleReset} disabled={!dirty || saving}>
@@ -1573,7 +1575,7 @@ function ProfileEditor({ profile, onSaved }) {
             data-testid="settings-save"
             className="bg-indigo-600 hover:bg-indigo-700 text-white"
           >
-            {saving ? <><Loader2 className="w-3 h-3 mr-1 animate-spin" /> Sparar...</> : <><Save className="w-3 h-3 mr-1" /> Spara ändringar</>}
+            {saving ? <><Loader2 className="w-3 h-3 mr-1 animate-spin" /> {t('settings.saving')}</> : <><Save className="w-3 h-3 mr-1" /> {t('settings.saveChanges')}</>}
           </Button>
         </div>
       </div>
@@ -1582,6 +1584,7 @@ function ProfileEditor({ profile, onSaved }) {
 }
 
 function SubscriptionCard({ subscription, profile, onPortal }) {
+  const t = useT()
   const [opening, setOpening] = useState(false)
   const handleManage = async () => {
     if (opening) return
@@ -1626,7 +1629,7 @@ function SubscriptionCard({ subscription, profile, onPortal }) {
     inactive: { label: 'Inaktiv', tone: 'bg-slate-200 text-slate-700' },
   }
   const status = statusLabels[subscription.status] || statusLabels.inactive
-  const intervalLabels = { month: 'Månadsvis', year: 'Årsvis' }
+  const intervalLabels = { month: t('settings.monthly'), year: t('settings.yearly') }
 
   return (
     <Card className="border-0 shadow-sm" data-testid="settings-subscription">
@@ -1659,7 +1662,7 @@ function SubscriptionCard({ subscription, profile, onPortal }) {
           {subscription.currentPeriodEnd && (
             <div>
               <div className="text-xs uppercase tracking-wider text-slate-500 font-medium">
-                {subscription.cancelAtPeriodEnd ? 'Avslutas' : 'Förnyas'}
+                {subscription.cancelAtPeriodEnd ? t('settings.cancelling') : t('settings.renewing')}
               </div>
               <div className="mt-1 text-sm text-slate-900">{fmtDate(subscription.currentPeriodEnd)}</div>
             </div>
@@ -1674,7 +1677,7 @@ function SubscriptionCard({ subscription, profile, onPortal }) {
               disabled={opening}
               data-testid="settings-open-portal"
             >
-              {opening ? <><Loader2 className="w-3 h-3 mr-1 animate-spin" /> Öppnar...</> : <><ExternalLink2 className="w-3 h-3 mr-1" /> Hantera prenumeration</>}
+              {opening ? <><Loader2 className="w-3 h-3 mr-1 animate-spin" /> {t('settings.opening')}</> : <><ExternalLink2 className="w-3 h-3 mr-1" /> {t('settings.manageSub')}</>}
             </Button>
           ) : (
             <Button
@@ -1708,6 +1711,7 @@ function ExternalLink2(props) {
 }
 
 function NotificationsCard({ pushActive, onToggle, pushLoading }) {
+  const t = useT()
   return (
     <Card className="border-0 shadow-sm" data-testid="settings-notifications">
       <CardHeader>
@@ -1715,7 +1719,7 @@ function NotificationsCard({ pushActive, onToggle, pushLoading }) {
           {pushActive ? <Bell className="w-5 h-5 text-emerald-600" /> : <BellOff className="w-5 h-5 text-slate-400" />}
           Push-notiser
         </CardTitle>
-        <CardDescription>Få en notis när AI-assistenten hittar nya matchande jobb.</CardDescription>
+        <CardDescription>{t('dashboard.pushDesc')}</CardDescription>
       </CardHeader>
       <CardContent>
         <div className="flex items-center justify-between gap-4">
@@ -1886,6 +1890,7 @@ function fmtLimit(n) {
  *                   has `aiFallbackEnabled` in its ALLOWED list).
  */
 function AIUsageCard({ stats, loading, onToggle, toggleLoading }) {
+  const t = useT()
   const tier = stats?.tier || 'Basic'
   const monthlyCap = stats?.limit ?? 10
   const used = stats?.count ?? 0
@@ -1899,7 +1904,7 @@ function AIUsageCard({ stats, loading, onToggle, toggleLoading }) {
     <Card className="border-0 shadow-sm" data-testid="settings-ai-usage">
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <Bot className="w-5 h-5 text-indigo-600" /> AI-hjälp i ansökningsformulär
+          <Bot className="w-5 h-5 text-indigo-600" /> {t('settings.aiHelpForms')}
         </CardTitle>
         <CardDescription>
           Låter AI skriva svar på frågor som "Varför vill du jobba hos oss?" när du fyller i ansökningar via vår browser-extension.
@@ -2005,6 +2010,7 @@ function AIUsageCard({ stats, loading, onToggle, toggleLoading }) {
  *   • soft-launch → /extension-install with sideload walkthrough
  */
 function ExtensionInstallCard({ published, storeUrl, installGuidePath }) {
+  const t = useT()
   const [extensionInstalled, setExtensionInstalled] = useState(false)
   const [checked, setChecked] = useState(false)
 
@@ -2034,7 +2040,7 @@ function ExtensionInstallCard({ published, storeUrl, installGuidePath }) {
     <Card className="border-0 shadow-sm" data-testid="settings-extension-install">
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <Puzzle className="w-5 h-5 text-indigo-600" /> Webbläsartillägg
+          <Puzzle className="w-5 h-5 text-indigo-600" /> {t('settings.extension')}
         </CardTitle>
         <CardDescription>
           Installera JobbPiloten Auto-Fill för att fylla i ansökningsformulär med ett klick.
@@ -2062,7 +2068,7 @@ function ExtensionInstallCard({ published, storeUrl, installGuidePath }) {
             <Button
               size="sm"
               asChild
-              className="bg-amber-500 hover:bg-amber-600 text-white"
+              className="bg-slate-900 hover:bg-slate-800 text-white"
             >
               <Link
                 href={ctaHref}
@@ -2088,10 +2094,11 @@ function ExtensionInstallCard({ published, storeUrl, installGuidePath }) {
 }
 
 function BrowserExtensionCard({ sessions, loading, onDisconnectOne, disconnectingOneId, onDisconnectAll, disconnectingAll, onOpenDisconnectAll }) {
+  const t = useT()
   return (<Card className="border-0 shadow-sm">
     <CardHeader>
       <CardTitle className="flex items-center gap-2"><Puzzle className="w-5 h-5 text-indigo-600" /> JobbPiloten Auto-Fill</CardTitle>
-      <CardDescription>Webbläsare och enheter som är anslutna till din profil.</CardDescription>
+      <CardDescription>{t('settings.connectedDevices')}</CardDescription>
     </CardHeader>
     <CardContent className="space-y-4">
       {loading ? <Skeleton className="h-9 w-full" /> : sessions.length === 0 ? <div className="text-sm text-slate-600">Inga anslutna enheter</div> : (
@@ -2109,8 +2116,7 @@ function BrowserExtensionCard({ sessions, loading, onDisconnectOne, disconnectin
           return (
             <li key={s._id || s.token} className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 px-3 py-2.5">
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2 min-w-0">
-                  <div className="text-sm font-medium text-slate-900 truncate">{s.userAgent || '(okänd webbläsare)'}</div>
+                <div className="flex items-center gap-2 min-w-0">                      <div className="text-sm font-medium text-slate-900 truncate">{s.userAgent || '(okänd webbläsare)'}</div>
                   {isPopup ? (
                     <Badge
                       className="bg-amber-100 text-amber-800 border-amber-200 text-[10px] font-semibold tracking-wider px-1.5 py-0.5 rounded whitespace-nowrap"
@@ -2127,20 +2133,21 @@ function BrowserExtensionCard({ sessions, loading, onDisconnectOne, disconnectin
                 </div>
                 <div className="text-[11px] text-slate-500">Ansluten {fmtRelative(s.createdAt)}</div>
               </div>
-              <Button size="sm" variant="outline" onClick={() => onDisconnectOne(s)} disabled={disconnectingOneId === (s._id || s.token)}>Koppla från</Button>
+              <Button size="sm" variant="outline" onClick={() => onDisconnectOne(s)} disabled={disconnectingOneId === (s._id || s.token)}>{t('settings.disconnect')}</Button>
             </li>
           )
         })}</ul>
       )}
-      {sessions.length > 0 && <Button size="sm" variant="outline" className="text-red-700" onClick={onOpenDisconnectAll}>Logga ut från alla enheter</Button>}
+      {sessions.length > 0 && <Button size="sm" variant="outline" className="text-red-700" onClick={onOpenDisconnectAll}>{t('settings.logoutAll')}</Button>}
     </CardContent>
 </Card>)}
 
 function DisconnectAllDialog({ open, onOpenChange, onConfirm, disconnecting }) {
+  const t = useT()
   const [phrase, setPhrase] = useState('')
   const phraseOk = phrase === 'LOGGA UT ALLA' || phrase === 'LOGGA UT FRAN ALLA'
   return (<Dialog open={open} onOpenChange={onOpenChange}>
-    <DialogContent><DialogHeader><DialogTitle>Logga ut från alla enheter</DialogTitle></DialogHeader>
+    <DialogContent><DialogHeader><DialogTitle>{t('settings.logoutAll')}</DialogTitle></DialogHeader>
       <Input value={phrase} onChange={(e) => setPhrase(e.target.value)} placeholder="LOGGA UT ALLA" />
       <DialogFooter><Button onClick={onConfirm} disabled={!phraseOk || disconnecting}>Logga ut alla</Button></DialogFooter>
     </DialogContent>
@@ -2169,6 +2176,7 @@ function DisconnectAllDialog({ open, onOpenChange, onConfirm, disconnecting }) {
  * `<label>` so clicking the description text toggles the radio.
  */
 function AIStyleCard({ currentStyleId, onStyleChanged }) {
+  const t = useT()
   // Resolve the initial value from the canonical resolver so an
   // unknown stored value (e.g. from a future-removed preset) falls
   // back to the default and renders the radio for the default,
@@ -2215,11 +2223,11 @@ function AIStyleCard({ currentStyleId, onStyleChanged }) {
         // Roll back the optimistic flip — the toast surfaces the
         // server's reason so the user knows what to try.
         setActiveId(prev)
-        toast.error(json.error || 'Kunde inte spara AI-stilen')
+        toast.error(json.error || t('settings.aiStyleSaveFailed'))
         return
       }
       const preset = STYLE_PRESETS.find((p) => p.id === id)
-      toast.success(`AI-stil: ${preset?.label || id}`)
+      toast.success(t('settings.aiStyle', { style: preset?.label || id }))
       // Round-38 (Part 3 polish): notify the parent so the
       // profile's stylePreference field is updated locally. The
       // SettingsPage parent uses this to keep its in-memory
@@ -2228,7 +2236,7 @@ function AIStyleCard({ currentStyleId, onStyleChanged }) {
       onStyleChanged?.(id)
     } catch (err) {
       setActiveId(prev)
-      toast.error('Oj, något gick fel: ' + err.message)
+      toast.error(t('common.errorGeneric', { msg: err.message }))
     } finally {
       setSaving(false)
     }
@@ -2376,6 +2384,7 @@ const SAVED_ANSWERS_EMPTY = [] // sentinel — the empty state below renders thi
  * wrapper so e2e assertions on the parent testid never break).
  */
 function AnswerMemoryCard() {
+  const t = useT()
   const [items, setItems] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -2448,11 +2457,11 @@ function AnswerMemoryCard() {
       if (saved && saved.updatedAt) {
         setItems((prev) => prev.map((it) => it.id === id ? { ...it, ...saved } : it))
       }
-      toast.success(nextQuality >= 5 ? 'Markerad som bra' : 'Stjärnan borttagen')
+      toast.success(nextQuality >= 5 ? t('settings.ratingSaved') : t('settings.ratingRemoved'))
     } catch (err) {
       // Roll back.
       setItems((prev) => prev.map((it) => it.id === id ? { ...it, quality: current.quality } : it))
-      toast.error('Oj, något gick fel: ' + err.message)
+      toast.error(t('common.errorGeneric', { msg: err.message }))
     }
   }
 
@@ -2467,7 +2476,7 @@ function AnswerMemoryCard() {
     if (!current) return
     const nextAnswer = draftAnswer.trim()
     if (!nextAnswer) {
-      toast.error('Svaret kan inte vara tomt.')
+      toast.error(t('settings.answerEmpty'))
       return
     }
     // Optimistic update.
@@ -2486,11 +2495,11 @@ function AnswerMemoryCard() {
       if (saved && saved.updatedAt) {
         setItems((prev) => prev.map((it) => it.id === current.id ? { ...it, ...saved } : it))
       }
-      toast.success('Svar sparat')
+      toast.success(t('settings.answerSaved'))
     } catch (err) {
       // Roll back.
       setItems((prev) => prev.map((it) => it.id === current.id ? { ...it, answer: prevAnswer } : it))
-      toast.error('Oj, något gick fel: ' + err.message)
+      toast.error(t('common.errorGeneric', { msg: err.message }))
     }
   }
 
@@ -2509,10 +2518,10 @@ function AnswerMemoryCard() {
       })
       const json = await res.json().catch(() => ({}))
       if (!res.ok || !json.ok) throw new Error(json.error || 'Kunde inte radera.')
-      toast.success('Svar borttaget')
+      toast.success(t('settings.answerRemoved'))
     } catch (err) {
       setItems(prev)
-      toast.error('Oj, något gick fel: ' + err.message)
+      toast.error(t('common.errorGeneric', { msg: err.message }))
     }
   }
 
@@ -2677,7 +2686,7 @@ function AnswerMemoryCard() {
                       data-testid={`settings-saved-answer-star-${it.id}`}
                       className={
                         'inline-flex items-center justify-center w-8 h-8 rounded-md transition ' +
-                        'focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ' +
+                        'focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 ' +
                         (it.quality >= 5
                           ? 'text-amber-500 hover:text-amber-600'
                           : 'text-slate-300 hover:text-amber-400 hover:scale-110 active:scale-95')
@@ -2719,6 +2728,7 @@ function AnswerMemoryCard() {
 // ---------------------- Page ----------------------
 
 export default function SettingsPage() {
+  const t = useT()
   const { isLoaded } = useUser()
   const router = useRouter()
   const [profile, setProfile] = useState(null)
@@ -2763,7 +2773,7 @@ export default function SettingsPage() {
       setLoadingSessions(false)
     } catch (e) {
       console.error('load err', e)
-      toast.error('Kunde inte ladda inställningar')
+      toast.error(t('settings.errLoad'))
     }
     setLoading(false)
   }, [router])
@@ -2809,16 +2819,16 @@ export default function SettingsPage() {
       })
       const json = await res.json().catch(() => ({}))
       if (!res.ok || !json.ok) {
-        toast.error(json.error || 'Kunde inte uppdatera AI-inställning')
+        toast.error(json.error || t('settings.aiAnswersFailed'))
         return
       }
       // Re-read stats so the counter / progress / toggle are in sync
       // after a server roundtrip — keeps optimistic-update drift at
       // zero when the server writes the value unchanged.
       setAiStats((prev) => prev ? { ...prev, aiFallbackEnabled: nextValue } : prev)
-      toast.success(nextValue ? 'AI-svar aktiverat' : 'AI-svar avaktiverat')
+      toast.success(nextValue ? t('settings.aiAnswersOn') : t('settings.aiAnswersOff'))
     } catch (err) {
-      toast.error('Oj, något gick fel: ' + err.message)
+      toast.error(t('common.errorGeneric', { msg: err.message }))
     } finally {
       setAiToggleLoading(false)
     }
@@ -2832,9 +2842,9 @@ export default function SettingsPage() {
         window.location.href = json.url
         return
       }
-      toast.error(json.error || 'Kunde inte öppna portalen')
+      toast.error(json.error || t('settings.portalFailed'))
     } catch (err) {
-      toast.error('Oj, något gick fel: ' + err.message)
+      toast.error(t('common.errorGeneric', { msg: err.message }))
     }
   }
 
@@ -2857,15 +2867,15 @@ export default function SettingsPage() {
         if (subscription) await subscription.unsubscribe()
         await fetch('/api/push-unsubscribe', { method: 'POST', headers: { 'Content-Type': 'application/json' } })
         setPushActive(false)
-        toast.success('Push-notiser avaktiverade')
+        toast.success(t('settings.pushDisabled'))
       } else {
         if (!('Notification' in window)) {
-          toast.error('Push-notiser stöds inte i din webbläsare.')
+          toast.error(t('settings.pushUnsupported'))
           return
         }
         const permission = await Notification.requestPermission()
         if (permission !== 'granted') {
-          toast.error('Du måste tillåta push-notiser i webbläsaren.')
+          toast.error(t('settings.pushDenied'))
           return
         }
         const registration = await navigator.serviceWorker.register('/service-worker.js')
@@ -2882,11 +2892,11 @@ export default function SettingsPage() {
         })
         const json = await subRes.json()
         setPushActive(json.active || false)
-        toast.success('Push-notiser aktiverade!')
+        toast.success(t('settings.pushEnabled'))
       }
     } catch (e) {
       console.error('push error', e)
-      toast.error('Kunde inte aktivera push-notiser: ' + e.message)
+      toast.error(t('settings.pushEnableFailed', { msg: e.message }))
     } finally {
       setPushLoading(false)
     }
@@ -2904,7 +2914,7 @@ export default function SettingsPage() {
       })
       if (!res.ok) {
         const json = await res.json().catch(() => ({}))
-        toast.error(json.error || 'Kunde inte ladda ner data')
+        toast.error(json.error || t('settings.downloadFailed'))
         return
       }
       // Server returns Content-Disposition: attachment; filename=… so a
@@ -2920,9 +2930,9 @@ export default function SettingsPage() {
       a.click()
       a.remove()
       URL.revokeObjectURL(url)
-      toast.success('Data nedladdad — kolla din mapp för nedladdningar')
+      toast.success(t('settings.dataDownloaded'))
     } catch (err) {
-      toast.error('Oj, något gick fel: ' + err.message)
+      toast.error(t('common.errorGeneric', { msg: err.message }))
     } finally {
       setExporting(false)
     }
@@ -2942,11 +2952,11 @@ export default function SettingsPage() {
       })
       const json = await res.json().catch(() => ({}))
       if (!res.ok || !json.ok) {
-        toast.error(json.error || 'Kunde inte radera kontot')
+        toast.error(json.error || t('settings.deleteFailed'))
         return
       }
       setDeletionResult(json.deleted || {})
-      toast.success('Ditt konto är raderat')
+      toast.success(t('settings.accountDeleted'))
       // After successful deletion, write out a clean slate — clear the
       // demo-mode marker, drop the demo cookie, then navigate home so the
       // user sees the landing page rather than a dead /settings.
@@ -2958,7 +2968,7 @@ export default function SettingsPage() {
         window.location.href = '/?account-deleted=1'
       }, 1500)
     } catch (err) {
-      toast.error('Oj, något gick fel: ' + err.message)
+      toast.error(t('common.errorGeneric', { msg: err.message }))
     } finally {
       setDeleting(false)
     }
@@ -2970,10 +2980,10 @@ export default function SettingsPage() {
     try {
       const res = await fetch('/api/extension/token?token=' + encodeURIComponent(session.token), { method: 'DELETE', credentials: 'include' })
       const json = await res.json().catch(() => ({}))
-      if (!res.ok || !json.ok) { toast.error(json.error || 'Kunde inte koppla från.'); return }
+      if (!res.ok || !json.ok) { toast.error(json.error || t('settings.disconnectOneFailed')); return }
       setSessions((prev) => prev.filter((s) => (s._id || s.token) !== (session._id || session.token)))
-      toast.success('Enhet frånkopplad')
-    } catch (e) { toast.error('Oj, något gick fel: ' + e.message) } finally { setDisconnectingOneId(null) }
+      toast.success(t('settings.deviceDisconnected'))
+    } catch (e) { toast.error(t('common.errorGeneric', { msg: e.message })) } finally { setDisconnectingOneId(null) }
   }
 
   const disconnectAll = async () => {
@@ -2982,11 +2992,11 @@ export default function SettingsPage() {
     try {
       const res = await fetch('/api/extension/token', { method: 'DELETE', credentials: 'include' })
       const json = await res.json().catch(() => ({}))
-      if (!res.ok || !json.ok) { toast.error(json.error || 'Kunde inte frånkoppla.'); return }
+      if (!res.ok || !json.ok) { toast.error(json.error || t('settings.disconnectAllFailed')); return }
       setSessions([])
       setDisconnectAllOpen(false)
-      toast.success('Alla enheter frånkopplade')
-    } catch (e) { toast.error('Oj, något gick fel: ' + e.message) } finally { setDisconnectingAll(false) }
+      toast.success(t('settings.allDisconnected'))
+    } catch (e) { toast.error(t('common.errorGeneric', { msg: e.message })) } finally { setDisconnectingAll(false) }
   }
 
   if (!isLoaded || loading) {
@@ -3148,7 +3158,7 @@ export default function SettingsPage() {
               <Card className="border-0 shadow-sm" data-testid="settings-ai-usage-loading">
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
-                    <Bot className="w-5 h-5 text-indigo-600" /> AI-hjälp i ansökningsformulär
+                    <Bot className="w-5 h-5 text-indigo-600" /> {t('settings.aiHelpForms')}
                   </CardTitle>
                 </CardHeader>
                 <CardContent>

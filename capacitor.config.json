@@ -4,6 +4,50 @@
   "webDir": "www",
   "bundledWebRuntime": false,
   "server": {
-    "androidScheme": "https"
+    "androidScheme": "https",
+    "iosScheme": "https",
+    "hostname": "jobbpiloten.se",
+    "allowNavigation": [
+      "*.jobbpiloten.se",
+      "arbetsformedlingen.se",
+      "*.arbetsformedlingen.se",
+      "teamtailor.com",
+      "*.teamtailor.com",
+      "reachmee.com",
+      "*.reachmee.com",
+      "recman.se",
+      "*.recman.se",
+      "greenhouse.io",
+      "*.greenhouse.io",
+      "lever.co",
+      "*.lever.co",
+      "myworkdayjobs.com",
+      "*.myworkdayjobs.com"
+    ],
+    "url": "https://jobbpiloten.se"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  },
+  "ios": {
+    "contentInset": "always",
+    "limitsNavigationsToAppBoundDomains": false
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 800,
+      "launchAutoHide": true,
+      "backgroundColor": "#0f172a",
+      "showSpinner": false,
+      "splashFullScreen": false,
+      "splashImmersive": false
+    },
+    "StatusBar": {
+      "style": "LIGHT",
+      "backgroundColor": "#0f172a",
+      "overlaysWebView": false
+    }
   }
 }

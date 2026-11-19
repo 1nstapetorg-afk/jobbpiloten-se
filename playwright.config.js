@@ -101,6 +101,11 @@ export default defineConfig({
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: {
     baseURL: process.env.PLAYWRIGHT_BASE_URL || `http://localhost:${PORT}`,
+    // i18n pin: the specs assert the SWEDISH UI (sv is the product's
+    // default locale). Without this, Playwright's default en-US
+    // Accept-Language makes the server SSR English and every
+    // Swedish-text assertion fails. sv-SE fixes the locale under test.
+    locale: 'sv-SE',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',

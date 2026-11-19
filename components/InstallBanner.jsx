@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { Download, X } from 'lucide-react'
+import { useT } from '@/components/LanguageProvider'
 
 /**
  * InstallBanner — shows a dismissable install prompt when the browser fires
@@ -28,6 +29,7 @@ import { Download, X } from 'lucide-react'
 const DISMISS_KEY = 'jp-install-banner-dismissed'
 
 export default function InstallBanner() {
+  const t = useT()
   const [deferredPrompt, setDeferredPrompt] = useState(null)
   const [visible, setVisible] = useState(false)
   const [installed, setInstalled] = useState(false)
@@ -99,14 +101,14 @@ export default function InstallBanner() {
     <div
       data-testid="install-banner"
       role="region"
-      aria-label="Installera JobbPiloten som app"
+      aria-label={t('chrome.installBanner.aria')}
       className="fixed inset-x-3 bottom-3 z-50 sm:left-auto sm:right-4 sm:bottom-4 sm:max-w-sm animate-in slide-in-from-bottom-4 fade-in duration-300"
     >
       <div className="relative overflow-hidden rounded-2xl border border-amber-200 bg-gradient-to-br from-amber-50 to-orange-50 shadow-xl shadow-amber-500/10 backdrop-blur-md p-4">
         <div className="absolute -right-6 -top-6 w-24 h-24 rounded-full bg-amber-200/60 blur-2xl" aria-hidden="true" />
         <button
           type="button"
-          aria-label="Stäng"
+          aria-label={t('common.close')}
           onClick={handleDismiss}
           className="absolute right-2 top-2 inline-flex items-center justify-center w-7 h-7 rounded-md text-amber-700/70 hover:text-amber-900 hover:bg-amber-100/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 transition-colors"
         >
@@ -117,9 +119,9 @@ export default function InstallBanner() {
             <Download className="w-5 h-5 text-white" aria-hidden="true" />
           </div>
           <div className="min-w-0 flex-1 pr-6">
-            <div className="text-sm font-semibold text-amber-900">Installera JobbPiloten</div>
+            <div className="text-sm font-semibold text-amber-900">{t('chrome.installBanner.title')}</div>
             <p className="text-xs text-amber-800/90 mt-0.5 leading-relaxed">
-              Lägg till på startskärmen för snabb åtkomst — fungerar offline och skickar push-notiser när nya jobb hittas.
+              {t('chrome.installBanner.body')}
             </p>
             <div className="mt-3 flex items-center gap-2">
               <button
@@ -127,14 +129,14 @@ export default function InstallBanner() {
                 onClick={handleInstall}
                 className="inline-flex items-center justify-center h-8 px-3 rounded-md bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white text-xs font-semibold shadow-sm shadow-amber-500/30 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 transition-all hover:scale-[1.02] active:scale-[0.98]"
               >
-                Installera
+                {t('chrome.installBanner.install')}
               </button>
               <button
                 type="button"
                 onClick={handleDismiss}
                 className="inline-flex items-center justify-center h-8 px-2 rounded-md text-xs font-medium text-amber-700 hover:text-amber-900 hover:bg-amber-100/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 transition-colors"
               >
-                Sen
+                {t('chrome.installBanner.later')}
               </button>
             </div>
           </div>

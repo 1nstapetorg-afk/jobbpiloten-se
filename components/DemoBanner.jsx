@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
+import { useT } from '@/components/LanguageProvider';
 
 /**
  * Demo mode banner — shown at the top of every page when Clerk keys are invalid/missing.
@@ -10,6 +11,7 @@ import { AlertTriangle, X } from 'lucide-react';
 export default function DemoBanner() {
   const [show, setShow] = useState(false);
   const [dismissed, setDismissed] = useState(false);
+  const t = useT();
 
   useEffect(() => {
     // Check if Clerk is configured
@@ -44,21 +46,20 @@ export default function DemoBanner() {
         <div className="flex items-center gap-2 text-sm text-amber-800">
           <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600" />
           <span>
-            <strong>🔧 Demo-läge</strong> — Clerk-nycklar saknas eller är ogiltiga. 
-            Applikationen körs i demonstrationsläge. 
+            <strong>{t('chrome.demoBanner.title')}</strong> — {t('chrome.demoBanner.body')}{' '}
             <a
               href="/sign-in"
               className="ml-1 underline font-medium hover:text-amber-900"
             >
-              Logga in som demo-användare
+              {t('chrome.demoBanner.signInDemo')}
             </a>
-            {' '}eller konfigurera Clerk-nycklar i <code className="bg-amber-100 px-1 rounded text-xs">.env</code> för riktig autentisering.
+            {' '}{t('chrome.demoBanner.orConfigure')} <code className="bg-amber-100 px-1 rounded text-xs">.env</code> {t('chrome.demoBanner.envNote')}
           </span>
         </div>
         <button
           onClick={handleDismiss}
           className="shrink-0 p-1 rounded hover:bg-amber-100 transition"
-          aria-label="Stäng"
+          aria-label={t('common.close')}
         >
           <X className="w-4 h-4 text-amber-600" />
         </button>

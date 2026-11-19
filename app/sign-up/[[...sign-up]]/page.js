@@ -1,34 +1,25 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Plane } from 'lucide-react'
+import { SignUp as ClerkSignUp } from '@clerk/nextjs'
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
+import { setDemoSessionCookie } from '@/lib/auth-cookie'
 import { isClerkConfiguredClient as isClerkConfigured } from '@/lib/clerk-config'
+import { useT } from '@/components/LanguageProvider'
+import LanguageSwitcher from '@/components/LanguageSwitcher'
 
 export default function SignUpPage() {
-  const [useClerk, setUseClerk] = useState(false)
-  const [SignUpComponent, setSignUpComponent] = useState(null)
+  const t = useT()
+  const useClerk = isClerkConfigured()
   const [demoEmail, setDemoEmail] = useState('')
   const [loading, setLoading] = useState(false)
   const router = useRouter()
-
-  useEffect(() => {
-    const configured = isClerkConfigured()
-    setUseClerk(configured)
-
-    if (configured) {
-      import('@clerk/nextjs').then(mod => {
-        setSignUpComponent(() => mod.SignUp)
-      }).catch(() => {
-        setUseClerk(false)
-      })
-    }
-  }, [])
 
   const handleDemoSignUp = () => {
     setLoading(true)
@@ -44,31 +35,35 @@ export default function SignUpPage() {
       createdAt: new Date().toISOString(),
     }
     localStorage.setItem('demoUser', JSON.stringify(demoUser))
-    document.cookie = `demoUserId=${demoUser.id}; path=/; max-age=86400`
+    setDemoSessionCookie(demoUser.id)
     router.push('/onboarding')
   }
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-indigo-50 flex flex-col">
       <nav className="border-b border-slate-100 bg-white/60 backdrop-blur">
-        <div className="container mx-auto px-4 py-4">
+        <div className="container mx-auto px-4 py-4 flex items-center justify-between">
           <Link href="/" className="inline-flex items-center gap-2">
             <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-indigo-600 to-blue-600 flex items-center justify-center">
               <Plane className="w-5 h-5 text-white -rotate-45" />
             </div>
             <span className="font-bold text-lg">JobbPiloten</span>
           </Link>
+          <LanguageSwitcher />
         </div>
       </nav>
       <div className="flex-1 flex items-center justify-center px-4 py-12">
         <div className="w-full max-w-md">
           <div className="text-center mb-8">
-            <h1 className="text-3xl font-bold text-slate-900">Starta din 14-dagars provperiod</h1>
-            <p className="mt-2 text-slate-600">Ingen bindningstid. Avsluta när som helst.</p>
+            <h1 className="text-3xl font-bold text-slate-900">{t('auth.signUp.title')}</h1>
+            <p className="mt-2 text-slate-600">{t('auth.signUp.subtitle')}</p>
           </div>
 
-          {useClerk && SignUpComponent ? (
-            <SignUpComponent
+          {useClerk ? (
+            <ClerkSignUp
+              path="/sign-up"
+              routing="path"
+              signInUrl="/sign-in"
               appearance={{
                 elements: {
                   rootBox: 'mx-auto',
@@ -79,14 +74,14 @@ export default function SignUpPage() {
           ) : (
             <Card className="shadow-xl border border-slate-100">
               <CardHeader>
-                <CardTitle className="text-lg">Demo-registrering</CardTitle>
+                <CardTitle className="text-lg">{t('auth.signUp.demoTitle')}</CardTitle>
                 <CardDescription>
-                  Clerk-nycklar saknas eller är ogiltiga. Skapa ett demo-konto för att testa applikationen.
+                  {t('auth.signUp.demoDesc')}
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div>
-                  <Label htmlFor="demo-email">E-postadress (valfritt)</Label>
+                  <Label htmlFor="demo-email">{t('auth.signIn.emailLabel')}</Label>
                   <Input
                     id="demo-email"
                     type="email"
@@ -101,14 +96,14 @@ export default function SignUpPage() {
                   disabled={loading}
                   className="w-full bg-gradient-to-r from-indigo-600 to-blue-600"
                 >
-                  {loading ? 'Skapar…' : 'Starta demo-konto'}
+                  {loading ? t('auth.signUp.creating') : t('auth.signUp.createDemo')}
                 </Button>
                 <p className="text-xs text-slate-500 text-center">
-                  Detta är ett demo-läge. Inga riktiga data används. För riktig autentisering, konfigurera Clerk-nycklar i .env.
+                  {t('auth.signIn.demoNote')}
                 </p>
                 <div className="text-center text-sm">
-                  <span className="text-slate-500">Har du redan ett konto? </span>
-                  <Link href="/sign-in" className="text-indigo-600 hover:underline">Logga in</Link>
+                  <span className="text-slate-500">{t('auth.signUp.haveAccount')}</span>
+                  <Link href="/sign-in" className="text-indigo-600 hover:underline">{t('auth.signIn.signInLink')}</Link>
                 </div>
               </CardContent>
             </Card>

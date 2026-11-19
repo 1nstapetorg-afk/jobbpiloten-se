@@ -27,6 +27,8 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
 import { structuredFieldsFor } from '@/lib/field-taxonomy'
+import { useI18n } from '@/components/LanguageProvider'
+import { localizeFieldLabel, localizeOptionLabel } from '@/lib/i18n/taxonomy-labels'
 
 /** testid slug — stable lowercase alnum slug for option testids
  *  ("Mindre än 1 år" → "mindre-an-1-ar"). Kept in this shared module
@@ -44,6 +46,9 @@ export default function IndustryFieldsForm({
   wrapperTestid = 'onboarding-industry-fields',
   heading,
 }) {
+  // Labels are translated at render time only — the taxonomy's Swedish
+  // option strings stay the persisted values (see lib/i18n/taxonomy-labels.js).
+  const { t, locale } = useI18n()
   if (!industry) return null
   const fields = structuredFieldsFor(industry)
   return (
@@ -54,7 +59,7 @@ export default function IndustryFieldsForm({
         if (f.type === 'multiselect') {
           return (
             <div key={f.id} data-testid={`${testidPrefix}-${f.id}`}>
-              <Label className="text-sm text-slate-700">{f.label}</Label>
+              <Label className="text-sm text-slate-700">{localizeFieldLabel(locale, industry, f.id, f.label)}</Label>
               <div className="grid grid-cols-2 gap-2 mt-1.5">
                 {(f.options || []).map((opt) => {
                   const isChecked = Array.isArray(val) && val.includes(opt)
@@ -68,7 +73,7 @@ export default function IndustryFieldsForm({
                         onCheckedChange={() => onToggleMulti?.(f.id, opt)}
                         data-testid={`${testidPrefix}-${f.id}-opt-${testidSlug(opt)}`}
                       />
-                      <span className="text-xs">{opt}</span>
+                      <span className="text-xs">{localizeOptionLabel(locale, opt, opt)}</span>
                     </label>
                   )
                 })}
@@ -79,13 +84,13 @@ export default function IndustryFieldsForm({
         if (f.type === 'select') {
           return (
             <div key={f.id} data-testid={`${testidPrefix}-${f.id}`}>
-              <Label className="text-sm text-slate-700">{f.label}</Label>
+              <Label className="text-sm text-slate-700">{localizeFieldLabel(locale, industry, f.id, f.label)}</Label>
               <Select
                 value={typeof val === 'string' ? val : ''}
                 onValueChange={(v) => onChange?.(f.id, v)}
               >
                 <SelectTrigger data-testid={`${testidPrefix}-${f.id}-trigger`}>
-                  <SelectValue placeholder="Välj…" />
+                  <SelectValue placeholder={t('common.choose')} />
                 </SelectTrigger>
                 <SelectContent>
                   {(f.options || []).map((opt) => (
@@ -94,7 +99,7 @@ export default function IndustryFieldsForm({
                       value={opt}
                       data-testid={`${testidPrefix}-${f.id}-opt-${testidSlug(opt)}`}
                     >
-                      {opt}
+                      {localizeOptionLabel(locale, opt, opt)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -105,7 +110,7 @@ export default function IndustryFieldsForm({
         // text / url — plain input
         return (
           <div key={f.id}>
-            <Label className="text-sm text-slate-700">{f.label}</Label>
+            <Label className="text-sm text-slate-700">{localizeFieldLabel(locale, industry, f.id, f.label)}</Label>
             <Input
               type={f.type === 'url' ? 'url' : 'text'}
               value={typeof val === 'string' ? val : ''}

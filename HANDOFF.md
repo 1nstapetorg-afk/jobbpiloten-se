@@ -89,7 +89,7 @@ Connection pattern: **one shared, self-healing singleton** in `lib/mongo.js` —
 | Package | Version | Notes |
 |---|---|---|
 | `openai` | ^6.45.0 | Used as an OpenAI-compatible client. |
-| **Provider:** Groq | via env `GROQ_API_KEY` | Model: `qwen/qwen3.6-27b` (2026-08-02 swap; llama-3.3-70b-versatile shuts down 2026-08-16). Client instantiated in `lib/groq.js` with `baseURL: 'https://api.groq.com/openai/v1'`. |
+| **Provider:** Groq | via env `GROQ_API_KEY` | Model: `qwen/qwen3.8-27b` (2026-08-02 swap; llama-3.3-70b-versatile shuts down 2026-08-16). Client instantiated in `lib/groq.js` with `baseURL: 'https://api.groq.com/openai/v1'`. |
 
 `lib/groq.js#generateCoverLetter(profile, job, options)` is the single entry point. It has fallbacks for Emergent LLM proxy (`EMERGENT_LLM_KEY`), OpenAI (`OPENAI_API_KEY`), and OpenRouter (`OPENROUTER_API_KEY`, Round-72). Rule-based fallback ("normaliseProfile" template) if all providers fail.
 
@@ -641,7 +641,7 @@ Fired on `dashboard.connectExtension()`. Read by `extension/content.js#handleDas
 Use these in every import.
 
 ### 5.10. AI Provider Order (`lib/groq.js#pickProvider`)
-1. `GROQ_API_KEY` → Groq (`qwen/qwen3.6-27b`)
+1. `GROQ_API_KEY` → Groq (`qwen/qwen3.8-27b`)
 2. else `EMERGENT_LLM_KEY` → Emergent proxy (OpenAI-compatible)
 3. else `OPENAI_API_KEY` → OpenAI direct
 4. else `OPENROUTER_API_KEY` → OpenRouter proxy (Round-72; default `anthropic/claude-3.5-sonnet`, override via `OPENROUTER_MODEL`)
@@ -876,6 +876,47 @@ yarn validate:extension                     # Sanity check before packaging
 ```
 Upload the `-cws.zip` to https://partner.google.com. Google review 2-5 days. When live, set `NEXT_PUBLIC_EXTENSION_PUBLISHED=1` + `NEXT_PUBLIC_EXTENSION_STORE_URL=...`.
 
+### 8.6. Mobile app (Capacitor)
+
+The app is server-rendered, so the native shells load the **deployed** site
+through `server.url` rather than bundling static files. `www/index.html` is
+only the offline fallback shell.
+
+```bash
+# Point the native shells at the deployed site and sync both projects.
+# https is required — iOS ATS and Android cleartext both block http.
+MOBILE_APP_URL=https://jobbpiloten.se yarn mobile:sync
+
+yarn mobile:sync --android                  # sync, then open Android Studio
+yarn mobile:sync --ios                      # sync, then open Xcode
+yarn mobile:sync --clear                    # drop server.url, keep offline shell
+```
+
+Prerequisites for the store builds: Android Studio (JDK 17) for
+`android/`, Xcode for `ios/`. Icons/launch screens live in each native
+project; `capacitor.config.json` already sets the splash + status-bar
+colours to the slate brand surface (`#0f172a`).
+
+Mobile-web pieces already in place: `viewportFit: 'cover'` plus the
+`.pt-safe` / `.pb-safe` / `.px-safe` / `.min-h-screen-safe` utilities in
+`app/globals.css` (notch + Android nav bar), `overscroll-behavior: none`
+(no rubber-band scroll in the webview), and the in-app browser session
+model (`lib/browser-sessions.js` + `lib/job-site-patterns.js`).
+
+### 8.7. Language coverage
+
+Only **Swedish (`sv`) and English (`en`)** are supported.
+`lib/i18n/config.js#SUPPORTED_LOCALES` is the single source of truth — the
+switcher, the SSR locale resolver and the dictionaries all read it. The
+`de/es/fr/ar/pl/tr` dictionary files are intentionally left on disk but are
+**not imported** (`lib/i18n/translate.js` maps `{ sv, en }` only), so adding
+a language back means adding it to `SUPPORTED_LOCALES` + `DICTIONARIES`.
+
+`yarn i18n:audit` reports any `t('a.b.c')` key that is missing from a
+dictionary — a missing key renders the raw dotted path on screen, which is
+the most common visible "translation error". Run it before every release;
+`node scripts/audit-translations.mjs --strict` exits non-zero on findings.
+
 ---
 
 ## 9. Non-Obvious Setup Requirements
@@ -948,7 +989,7 @@ PORT=3001 yarn test:e2e       # in another
 **Package manager:** `yarn` (never npm)
 **Dev URL:** `http://localhost:3000`
 **MongoDB:** `mongodb://localhost:27017/jobbpiloten`
-**LLM provider:** Groq (`qwen/qwen3.6-27b`) via OpenAI-compatible SDK
+**LLM provider:** Groq (`qwen/qwen3.8-27b`) via OpenAI-compatible SDK
 **Cron schedule:** `0 7 * * *` + `0 13 * * *` UTC
 **Test command:** `yarn test:unit && yarn test:e2e`
 **Build command:** `yarn build`
@@ -1490,3 +1531,58 @@ OG/Twitter/JSON-LD/Plausible + `waitlist-section` present;
 5. (Defer if tight) admin UI for `/api/admin/ai-status`.
 
 *End of handoff. Good luck.*
+
+## 21. Round-92 — Demo-release hardening (2026-08-19)
+
+**Theme:** fix dev-log/static-audit bugs, formal/professional aesthetics,
+sv+en-only translations, mobile-app packaging.
+
+**Bug fixes:**
+- Signed-out visitors to `/dashboard`, `/onboarding`, `/settings` got a 404
+  (Clerk `protect-rewrite` → `/clerk_<ts>` with no route). Added explicit
+  `if (!auth.userId) return NextResponse.redirect('/sign-in')` before
+  `auth.protect()` in `middleware.js`. Verified: 307 → /sign-in, demo
+  cookie → 200, `/api/stats` signed-out → 401.
+- Missing `demo.*` namespace rendered raw dotted key paths on the on-screen
+  demo; duplicated `demo:` block in `sv.js`; `en.js` had Swedish keys
+  `kontakt`/`praktyk` and missing testimonial bylines; missing
+  `dashboard.nextUpdate`/`cronTagline`. All fixed; sv & en now share 681
+  keys (key-for-key identical).
+- Emojis stripped from UI copy; joke prices 666/6660 → 649/6490.
+
+**Aesthetics:** hero backdrop → `bg-slate-50` + quiet dot grid; logo box →
+`bg-slate-900`; accent heading → `text-slate-500`; primary CTA →
+`bg-slate-900 hover:bg-slate-800`; "most popular" badge → `bg-slate-900
+text-white`; final CTA section → `bg-slate-900`; InteractiveDemo section →
+`bg-slate-50/60`; four CTA gradients → solid slate-900 / indigo-600.
+Brand `theme_color` → `#0f172a` (layout, manifest, splash).
+Primary brand-amber CTAs on dashboard/settings/onboarding/test-form →
+`bg-slate-900 hover:bg-slate-800` (semantic amber for warnings/review
+states preserved — `tone="amber"` Mail tag contract locked by
+`tests/unit/dashboard-email-source.test.mjs`).
+
+**Translations:** `SUPPORTED_LOCALES = ['sv','en']`; `de/es/fr/ar/pl/tr`
+locale files deleted (dead code). `scripts/audit-translations.mjs` now skips
+whole-line comments; `--strict` exits 1 on findings. `yarn i18n:audit:strict`
+and `yarn verify` (i18n + scope + await-async + field-patterns) added;
+`prebuild` runs the i18n audit. Unit suite: 1478 pass / 0 fail / 3 skipped.
+
+**Mobile (Capacitor):** `capacitor.config.json` rewritten with `server`
+(https schemes, hostname, job-board `allowNavigation`), android/ios blocks,
+SplashScreen + StatusBar in `#0f172a`. `www/index.html` → branded Swedish
+loading shell with safe-area insets. `app/globals.css` → `-webkit-text-size-adjust`,
+`overscroll-behavior-y: none`, tap-highlight, `100dvh`, `.pt-safe`/`.pb-safe`/
+`.px-safe`/`.min-h-screen-safe`. `app/layout.js` → `viewportFit: 'cover'`,
+`themeColor: #0f172a`, `dir="ltr"`. `components/LanguageProvider.jsx` →
+`dir = 'ltr'`. `scripts/mobile-sync.mjs` resolves `MOBILE_APP_URL`/
+`NEXT_PUBLIC_BASE_URL`, rejects non-https, writes `server.url`, runs
+`cap sync` (`--android`/`--ios`/`--clear`). `package.json` → `mobile:sync`.
+Android `app/build.gradle` gains a conditional signing config driven by
+`keystore.properties` (see `keystore.properties.example`); release builds
+stay unsigned by default. `android/` needs Android Studio + SDK to produce
+a store binary — not runnable in this environment.
+
+**Live checks:** dev server up at http://localhost:3000; `/` 200 in sv & en
+with zero raw key paths; signed-out protected routes 307 → /sign-in;
+demo cookie → 200; `/api/stats` signed-out → 401. `yarn build` succeeded
+(77s, exit 0). All lints green.

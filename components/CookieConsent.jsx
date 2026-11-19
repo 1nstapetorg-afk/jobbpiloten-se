@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import { Cookie, X } from 'lucide-react'
+import { useT } from '@/components/LanguageProvider'
 
 /**
  * CookieConsent — bottom-anchored GDPR banner.
@@ -57,6 +58,7 @@ function writeConsent(value) {
 }
 
 export default function CookieConsent() {
+  const t = useT()
   // null = undecided, 'all' or 'necessary' = already chosen.
   const [consent, setConsent] = useState(null)
   // After hydration. We start with `null` so SSR doesn't try to
@@ -96,17 +98,16 @@ export default function CookieConsent() {
               id="jp-cookie-consent-title"
               className="text-sm font-semibold text-slate-900 leading-snug"
             >
-              Vi använder cookies
+              {t('chrome.cookieConsent.title')}
             </div>
             <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-              Vi använder cookies för att du ska kunna logga in och för att förbättra din upplevelse.
-              Vi delar inte din data med tredje part.{' '}
+              {t('chrome.cookieConsent.body')}{' '}
               <Link
                 href="/privacy"
                 data-testid="cookie-consent-privacy-link"
                 className="text-indigo-600 hover:underline font-medium"
               >
-                Läs mer i vår integritetspolicy
+                {t('chrome.cookieConsent.privacyLink')}
               </Link>.
             </p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -117,7 +118,7 @@ export default function CookieConsent() {
                 data-testid="cookie-consent-accept-necessary"
                 className="h-8 text-xs"
               >
-                Endast nödvändiga
+                {t('chrome.cookieConsent.necessary')}
               </Button>
               <Button
                 size="sm"
@@ -125,13 +126,13 @@ export default function CookieConsent() {
                 data-testid="cookie-consent-accept-all"
                 className="h-8 text-xs bg-indigo-600 hover:bg-indigo-700 text-white"
               >
-                Acceptera alla
+                {t('chrome.cookieConsent.acceptAll')}
               </Button>
               <button
                 type="button"
                 onClick={() => accept('necessary')}
-                aria-label="Stäng"
-                title="Stäng"
+                aria-label={t('common.close')}
+                title={t('common.close')}
                 data-testid="cookie-consent-close"
                 className="ml-auto inline-flex items-center justify-center w-7 h-7 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 transition-colors"
               >
@@ -143,8 +144,7 @@ export default function CookieConsent() {
                 without depending on the chosen state. The text is
                 in Swedish per the soft-launch brand copy. */}
             <p className="text-[10px] text-slate-400 mt-2.5 leading-snug">
-              Endast nödvändiga = sessionscookie för inloggning.
-              Acceptera alla = samma + anonymiserad statistik i framtiden.
+              {t('chrome.cookieConsent.footnoteNecessary')} {t('chrome.cookieConsent.footnoteAll')}
             </p>
           </div>
         </div>

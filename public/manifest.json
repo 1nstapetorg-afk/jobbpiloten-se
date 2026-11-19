@@ -10,7 +10,7 @@
   "dir": "ltr",
   "id": "/?source=pwa",
   "categories": ["productivity", "business", "utilities"],
-  "theme_color": "#f59e0b",
+  "theme_color": "#0f172a",
   "background_color": "#ffffff",
   "share_target": {
     "action": "/open-job?source=share",

@@ -277,17 +277,29 @@ test('Mock data: company name is a real Swedish brand (Spotify)', () => {
   assert.match(src, /company:\s*['"]Spotify['"]/)
 })
 
-test('Mock data: Swedish UI copy is present in the component', () => {
-  // The Part 1 spec mandates Swedish copy throughout. Lock a
-  // handful of literal strings so a future maintainer who
-  // accidentally swaps Swedish for English trips a test.
+test('Mock data: Swedish UI copy lives in the sv dictionary', () => {
+  // The Part 1 spec mandates Swedish copy throughout. Since the demo
+  // follows the language switcher, that copy now lives in
+  // lib/i18n/locales/sv.js under `demo.*` rather than inline in the
+  // component. Lock BOTH halves: the component must route its copy
+  // through t('demo.…') (otherwise it cannot translate at all), and the
+  // Swedish source dictionary must still carry the original strings.
   const src = readFileSync(
     new URL('../../components/InteractiveDemo.jsx', import.meta.url),
     'utf8',
   )
-  for (const sv of ['Ansök nu', 'Förbered med AI', 'Klar att skicka', 'Stockholm', 'Frontend-utvecklare']) {
-    assert.ok(src.includes(sv), `Missing Swedish copy: ${sv}`)
+  for (const key of ["t('demo.job.apply')", "t('demo.form.prepare')", "t('demo.form.send')"]) {
+    assert.ok(src.includes(key), `Demo copy must be translated via ${key}`)
   }
+  const sv = readFileSync(
+    new URL('../../lib/i18n/locales/sv.js', import.meta.url),
+    'utf8',
+  )
+  for (const text of ['Ansök nu', 'Förbered med AI', 'Klar att skicka', 'Frontend-utvecklare']) {
+    assert.ok(sv.includes(text), `Missing Swedish copy: ${text}`)
+  }
+  // The city is a proper noun and intentionally stays in the component.
+  assert.ok(src.includes('Stockholm'))
 })
 
 // ---- Integration: InteractiveDemo is wired into app/page.js ----

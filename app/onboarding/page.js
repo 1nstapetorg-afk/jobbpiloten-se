@@ -28,6 +28,8 @@ import { setDemoSessionCookie, hasDemoSessionCookie } from '@/lib/auth-cookie'
 // legacy flat booleans (INDUSTRY_BOOLEAN_KEYS) the extension reads.
 // See lib/field-taxonomy.js (single source of truth).
 import { INDUSTRIES, INDUSTRY_BOOLEAN_KEYS, structuredFieldsFor, industryFieldsToBooleans } from '@/lib/field-taxonomy'
+import { useT } from '@/components/LanguageProvider'
+import LanguageSwitcher from '@/components/LanguageSwitcher'
 // Round-84 — structuredFieldsFor is now used by the shared
 // IndustryFieldsForm component; keep the import for hasStructuredAnswer
 // validation below.
@@ -203,6 +205,7 @@ function buildApiBody(form, user) {
 // `lib/clerk-profile.js` rather than reintroducing this duplicate.
 
 export default function OnboardingPage() {
+  const t = useT()
   const router = useRouter()
   const { user } = useUser()
   const [step, setStep] = useState(0)
@@ -291,12 +294,12 @@ export default function OnboardingPage() {
         (f) => f.required && !hasStructuredAnswer(f, formData.industryFields?.[f.id]),
       )
       if (missing.length > 0) {
-        toast.error('Svara på alla obligatoriska branschfrågor för att fortsätta')
+        toast.error(t('onboarding.errIndustry'))
         return
       }
     }
     if (step === 1 && !String(formData.name || '').trim() && !readUserFullName(user)) {
-      toast.error('Fyll i ditt fullständiga namn för att fortsätta')
+      toast.error(t('onboarding.errName'))
       return
     }
     if (step < STEPS.length - 1) {
@@ -346,7 +349,7 @@ export default function OnboardingPage() {
         // (e.g. the friendly DB_UNAVAILABLE 503 message). String()
         // guard keeps a malformed non-string `error` from rendering
         // "[object Object]" in the toast.
-        throw new Error(typeof data.error === 'string' ? data.error : 'Försök igen om en stund.')
+        throw new Error(typeof data.error === 'string' ? data.error : t('onboarding.errRetry'))
       }
 
       // Success — small Sonner confirmation then redirect. Pairs with the
@@ -364,13 +367,13 @@ export default function OnboardingPage() {
         trackPlausible('sign_up')
       }
       trackPlausible('onboarding_complete')
-      toast.success('Profil skapad — tar dig till dashboarden')
+      toast.success(t('onboarding.saveSuccess'))
       // Round-94: brief confetti burst celebrates the completed profile
       // while the redirect to the dashboard is in flight.
       setCelebrate(true)
       router.push('/dashboard')
     } catch (err) {
-      toast.error('Kunde inte spara profilen: ' + err.message)
+      toast.error(t('onboarding.saveFailed', { msg: err.message }))
       setIsSubmitting(false)
     }
   }
@@ -450,7 +453,7 @@ export default function OnboardingPage() {
       setPreviewBody(data.body || '')
       setPreviewCvShortWarning(!!data.cvShortWarning)
     } catch (e) {
-      setPreviewError('Kunde inte nå servern — försök igen.')
+      setPreviewError(t('onboarding.errServer'))
     } finally {
       setIsGeneratingPreview(false)
     }
@@ -470,17 +473,17 @@ export default function OnboardingPage() {
         return (
           <div className="space-y-4">
             <div>
-              <Label>Önskade jobbtitlar (separera med komma)</Label>
-              <Input placeholder="t.ex. Frontend Developer, UX Designer" value={formData.desiredTitles} onChange={(e) => updateField('desiredTitles', e.target.value)} />
+              <Label>{t('onboarding.jobTitles')}</Label>
+              <Input placeholder={t('onboarding.jobTitlesPh')} value={formData.desiredTitles} onChange={(e) => updateField('desiredTitles', e.target.value)} />
             </div>
             <div>
-              <Label>Erfarenhetsnivå</Label>
+              <Label>{t('onboarding.experience')}</Label>
               <Select onValueChange={(v) => updateField('experienceLevel', v)} value={formData.experienceLevel}>
-                <SelectTrigger><SelectValue placeholder="Välj nivå" /></SelectTrigger>
+                <SelectTrigger><SelectValue placeholder={t('onboarding.chooseLevel')} /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="entry">Junior (0-2 år)</SelectItem>
-                  <SelectItem value="mid">Medior (3-5 år)</SelectItem>
-                  <SelectItem value="senior">Senior (5+ år)</SelectItem>
+                  <SelectItem value="entry">{t('onboarding.junior')}</SelectItem>
+                  <SelectItem value="mid">{t('onboarding.mid')}</SelectItem>
+                  <SelectItem value="senior">{t('onboarding.senior')}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -489,7 +492,7 @@ export default function OnboardingPage() {
                 buildApiBody, the `industry` profile field the extension
                 reads to surface relevant fields). */}
             <div>
-              <Label>Bransch (välj den som passar din profil)</Label>
+              <Label>{t('onboarding.industry')}</Label>
               <Select
                 value={formData.industry}
                 onValueChange={(v) => {
@@ -513,16 +516,14 @@ export default function OnboardingPage() {
                     invisible to getByTestId (the onboarding-industry
                     spec could never click it). Mirrors the settings
                     page + field-level *-trigger testids. */}
-                <SelectTrigger data-testid="onboarding-industry"><SelectValue placeholder="Välj bransch" /></SelectTrigger>
+                <SelectTrigger data-testid="onboarding-industry"><SelectValue placeholder={t('onboarding.chooseIndustry')} /></SelectTrigger>
                 <SelectContent>
                   {INDUSTRIES.map((ind) => (
-                    <SelectItem key={ind.id} value={ind.id} data-testid={`onboarding-industry-${ind.id}`}>{ind.label}</SelectItem>
+                    <SelectItem key={ind.id} value={ind.id} data-testid={`onboarding-industry-${ind.id}`}>{t(`onboarding.industryNames.${ind.id}`)}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
-              <p className="text-[11px] text-slate-500 mt-1">
-                Branschvalet styr vilka specifika frågor JobbPiloten-tillägget besvarar automatiskt i dina ansökningar.
-              </p>
+              <p className="text-[11px] text-slate-500 mt-1">{t('onboarding.industryHelp')}</p>
             </div>
             {/* Round-83 — industry-specific questions for the selected
                 industry (Tier 2 industry-core, complete schema). Each
@@ -539,20 +540,20 @@ export default function OnboardingPage() {
                 onToggleMulti={toggleIndustryMulti}
                 testidPrefix="onboarding-industry-field"
                 wrapperTestid="onboarding-industry-fields"
-                heading={`Frågor för ${INDUSTRIES.find((i) => i.id === formData.industry)?.label || formData.industry}`}
+                heading={t('onboarding.questionsFor', { industry: t(`onboarding.industryNames.${formData.industry}`) })}
               />
             )}
             <div>
-              <Label>Önskade orter (separera med komma)</Label>
-              <Input placeholder="t.ex. Stockholm, Göteborg, Remote" value={formData.locations} onChange={(e) => updateField('locations', e.target.value)} />
+              <Label>{t('onboarding.locations')}</Label>
+              <Input placeholder={t('onboarding.locationsPh')} value={formData.locations} onChange={(e) => updateField('locations', e.target.value)} />
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <Label>Minimilön (kr/mån)</Label>
+                <Label>{t('onboarding.salaryMin')}</Label>
                 <Input type="number" placeholder="35000" value={formData.salaryMin} onChange={(e) => updateField('salaryMin', e.target.value)} />
               </div>
               <div>
-                <Label>Maxlön (kr/mån)</Label>
+                <Label>{t('onboarding.salaryMax')}</Label>
                 <Input type="number" placeholder="60000" value={formData.salaryMax} onChange={(e) => updateField('salaryMax', e.target.value)} />
               </div>
             </div>
@@ -562,27 +563,27 @@ export default function OnboardingPage() {
         return (
           <div className="space-y-4">
             <div>
-              <Label>Fullständigt namn</Label>
+              <Label>{t('onboarding.fullName')}</Label>
               <Input value={formData.name} onChange={(e) => updateField('name', e.target.value)} />
             </div>
             <div>
-              <Label>Personnummer</Label>
+              <Label>{t('onboarding.personalNumber')}</Label>
               <Input placeholder="YYYYMMDD-XXXX" value={formData.personalNumber} onChange={(e) => updateField('personalNumber', e.target.value)} />
             </div>
             <div>
-              <Label>Adress</Label>
+              <Label>{t('onboarding.address')}</Label>
               <Input value={formData.address} onChange={(e) => updateField('address', e.target.value)} />
             </div>
             <div>
-              <Label>Telefonnummer</Label>
+              <Label>{t('onboarding.phone')}</Label>
               <Input type="tel" value={formData.phone} onChange={(e) => updateField('phone', e.target.value)} />
             </div>
             <div>
-              <Label>LinkedIn-profil</Label>
+              <Label>{t('onboarding.linkedIn')}</Label>
               <Input placeholder="https://linkedin.com/in/..." value={formData.linkedInUrl} onChange={(e) => updateField('linkedInUrl', e.target.value)} />
             </div>
             <div>
-              <Label>Portfolio</Label>
+              <Label>{t('onboarding.portfolio')}</Label>
               <Input placeholder="https://..." value={formData.portfolioUrl} onChange={(e) => updateField('portfolioUrl', e.target.value)} />
             </div>
           </div>
@@ -591,18 +592,18 @@ export default function OnboardingPage() {
         return (
           <div className="space-y-4">
             <div>
-              <Label>Arbetsform</Label>
+              <Label>{t('onboarding.workPreference')}</Label>
               <Select onValueChange={(v) => updateField('workPreference', v)} value={formData.workPreference}>
-                <SelectTrigger><SelectValue placeholder="Välj arbetsform" /></SelectTrigger>
+                <SelectTrigger><SelectValue placeholder={t('onboarding.chooseWorkType')} /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="remote">Distansarbete</SelectItem>
-                  <SelectItem value="hybrid">Hybrid</SelectItem>
-                  <SelectItem value="onsite">På plats</SelectItem>
+                  <SelectItem value="remote">{t('onboarding.remote')}</SelectItem>
+                  <SelectItem value="hybrid">{t('onboarding.hybrid')}</SelectItem>
+                  <SelectItem value="onsite">{t('onboarding.onsite')}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
             <div>
-              <Label>Anställningstyp (välj en eller flera)</Label>
+              <Label>{t('onboarding.employmentType')}</Label>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mt-2" data-testid="onboarding-employmentType">
                 {EMPLOYMENT_TYPE_OPTIONS.map((opt) => {
                   const isChecked = Array.isArray(formData.employmentTypes) && formData.employmentTypes.includes(opt.value)
@@ -620,22 +621,27 @@ export default function OnboardingPage() {
                         )}
                         data-testid={`onboarding-employmentType-${opt.value}`}
                       />
-                      <span>{opt.label}</span>
+                      <span>{t(`onboarding.employmentTypes.${opt.value}`)}</span>
                     </label>
                   )
                 })}
               </div>
             </div>
             <div>
-              <Label>Branscher att undvika</Label>
+              <Label>{t('onboarding.avoidIndustries')}</Label>
               <div className="grid grid-cols-2 gap-2 mt-2">
-                {['Försvar', 'Tobak', 'Spel', 'Olja & Gas'].map((industry) => (
-                  <div key={industry} className="flex items-center space-x-2">
-                    <Checkbox id={industry} checked={formData.avoidedIndustries.includes(industry)} onCheckedChange={(checked) => {
-                      if (checked) updateField('avoidedIndustries', [...formData.avoidedIndustries, industry])
-                      else updateField('avoidedIndustries', formData.avoidedIndustries.filter(i => i !== industry))
+                {[
+                  { value: 'Försvar', key: 'defense' },
+                  { value: 'Tobak', key: 'tobacco' },
+                  { value: 'Spel', key: 'gambling' },
+                  { value: 'Olja & Gas', key: 'oilGas' },
+                ].map(({ value, key }) => (
+                  <div key={value} className="flex items-center space-x-2">
+                    <Checkbox id={value} checked={formData.avoidedIndustries.includes(value)} onCheckedChange={(checked) => {
+                      if (checked) updateField('avoidedIndustries', [...formData.avoidedIndustries, value])
+                      else updateField('avoidedIndustries', formData.avoidedIndustries.filter(i => i !== value))
                     }} />
-                    <Label htmlFor={industry} className="text-sm">{industry}</Label>
+                    <Label htmlFor={value} className="text-sm">{t(`onboarding.industries.${key}`)}</Label>
                   </div>
                 ))}
               </div>
@@ -652,32 +658,31 @@ export default function OnboardingPage() {
                 profiles collection (server-side via /api/upload-cv) so
                 the post-onboarding profile load picks it up. */}
             <div className="rounded-lg border border-slate-200 p-4 space-y-3 bg-white">
-              <p className="text-sm font-medium text-slate-800">Ladda upp ditt CV (valfritt men rekommenderat)</p>
+              <p className="text-sm font-medium text-slate-800">{t('onboarding.uploadCv')}</p>
               <CVFileUpload profile={{}} onChanged={() => { /* server already stored cvText */ }} />
               <p className="text-[11px] text-slate-500 leading-relaxed">
-                AI:n använder den extraherade texten i dina personliga brev direkt vid första matchning.
-                Du kan byta ut filen senare i{' '}
+                {t('onboarding.uploadCvHelp')}{' '}
                 <Link
                   href="/settings"
                   className="text-indigo-600 hover:text-indigo-700 underline underline-offset-2"
                 >
-                  Inställningar
+                  {t('onboarding.settingsLink')}
                 </Link>
                 .
               </p>
             </div>
             <div className="bg-indigo-50 border border-indigo-100 p-4 rounded-lg space-y-2">
-              <h4 className="font-semibold text-indigo-900">Sammanfattning</h4>
-              <p className="text-sm text-indigo-800">Jobbtitlar: {formData.desiredTitles || 'Ej angivet'}</p>
-              <p className="text-sm text-indigo-800">Erfarenhet: {formData.experienceLevel || 'Ej angivet'}</p>
-              <p className="text-sm text-indigo-800">Ort: {formData.locations || 'Ej angivet'}</p>
-              <p className="text-sm text-indigo-800">Lön: {formData.salaryMin || '0'} - {formData.salaryMax || '0'} kr/mån</p>
+              <h4 className="font-semibold text-indigo-900">{t('onboarding.summary')}</h4>
+              <p className="text-sm text-indigo-800">{t('onboarding.jobTitlesLine', { value: formData.desiredTitles || t('onboarding.notSpecified') })}</p>
+              <p className="text-sm text-indigo-800">{t('onboarding.experienceLine', { value: formData.experienceLevel ? t(`onboarding.${({ entry: 'junior', mid: 'mid', senior: 'senior' })[formData.experienceLevel] || 'notSpecified'}`) : t('onboarding.notSpecified') })}</p>
+              <p className="text-sm text-indigo-800">{t('onboarding.locationLine', { value: formData.locations || t('onboarding.notSpecified') })}</p>
+              <p className="text-sm text-indigo-800">{t('onboarding.salaryLine', { min: formData.salaryMin || '0', max: formData.salaryMax || '0' })}</p>
               <p className="text-sm text-indigo-800">
-                Anställningstyp: {Array.isArray(formData.employmentTypes) && formData.employmentTypes.length > 0
+                {t('onboarding.employmentLine', { value: Array.isArray(formData.employmentTypes) && formData.employmentTypes.length > 0
                   ? formData.employmentTypes
-                      .map((t) => EMPLOYMENT_TYPE_OPTIONS.find((o) => o.value === t)?.label || t)
+                      .map((value) => t(`onboarding.employmentTypes.${value}`))
                       .join(', ')
-                  : 'Alla typer'}
+                  : t('onboarding.allEmploymentTypes') })}
               </p>
             </div>
             {/* Round-46 / Bug 1 followup — Förhandsvisa AI-mejl.
@@ -703,17 +708,20 @@ export default function OnboardingPage() {
   return (
     <ErrorBoundary>
       {celebrate && <Confetti />}
-      <div className="min-h-screen bg-indigo-50/40 flex items-center justify-center p-6">
+      <div className="min-h-screen bg-indigo-50/40 flex items-center justify-center p-6 relative">
+        <div className="absolute right-4 top-4 z-10">
+          <LanguageSwitcher />
+        </div>
         <Card className="w-full max-w-lg border-indigo-100 shadow-sm">
           <CardHeader>
             <div className="flex justify-between items-center mb-2">
-              <CardTitle className="text-indigo-900">Skapa din profil</CardTitle>
-              <span className="text-sm text-indigo-500">Steg {step + 1} av {STEPS.length}</span>
+              <CardTitle className="text-indigo-900">{t('onboarding.createProfile')}</CardTitle>
+              <span className="text-sm text-indigo-500">{t('onboarding.stepOf', { n: step + 1, total: STEPS.length })}</span>
             </div>
             <Progress value={progress} className="h-2" />
             <div className="flex justify-between mt-2">
               {STEPS.map((s, i) => (
-                <span key={s} className={`text-xs ${i === step ? 'text-indigo-600 font-medium' : 'text-indigo-300'}`}>{s}</span>
+                <span key={s} className={`text-xs ${i === step ? 'text-indigo-600 font-medium' : 'text-indigo-300'}`}>{t(`onboarding.step${i + 1}`)}</span>
               ))}
             </div>
           </CardHeader>
@@ -734,7 +742,7 @@ export default function OnboardingPage() {
             </AnimatePresence>
             <div className="flex justify-between mt-6">
               <Button variant="outline" onClick={handleBack} disabled={step === 0} className="gap-2">
-                <ChevronLeft className="w-4 h-4" /> Tillbaka
+                <ChevronLeft className="w-4 h-4" /> {t('onboarding.back')}
               </Button>
               <Button 
                 onClick={handleNext} 
@@ -742,11 +750,11 @@ export default function OnboardingPage() {
                 className="gap-2 bg-indigo-600 hover:bg-indigo-700 text-white"
               >
                 {isSubmitting ? (
-                  <>Sparar...</>
+                  <>{t('onboarding.saving')}</>
                 ) : step === STEPS.length - 1 ? (
-                  <><Check className="w-4 h-4" /> Slutför</>
+                  <><Check className="w-4 h-4" /> {t('onboarding.finish')}</>
                 ) : (
-                  <>Nästa <ChevronRight className="w-4 h-4" /></>
+                  <>{t('onboarding.next')} <ChevronRight className="w-4 h-4" /></>
                 )}
               </Button>
             </div>
@@ -768,6 +776,8 @@ const EmailPreviewPanel = memo(function EmailPreviewPanel({
   previewBody,
   onGenerate,
 }) {
+  const t = useT()
+
   return (
     <div
       className="rounded-lg border border-amber-100 bg-amber-50/50 p-4 space-y-3"
@@ -775,9 +785,9 @@ const EmailPreviewPanel = memo(function EmailPreviewPanel({
     >
       <div className="flex items-center justify-between">
         <div>
-          <p className="text-sm font-medium text-amber-900">Förhandsvisa AI-mejl</p>
+          <p className="text-sm font-medium text-amber-900">{t('onboarding.previewEmail')}</p>
           <p className="text-[11px] text-amber-800 mt-0.5">
-            Genererar ett e-postutkast baserat på din profil — använder samma AI-motor som &quot;Ansök via mejl&quot;-knappen i tillägget.
+            {t('onboarding.previewDescription')}
           </p>
         </div>
         <Button
@@ -785,12 +795,12 @@ const EmailPreviewPanel = memo(function EmailPreviewPanel({
           onClick={onGenerate}
           disabled={isGeneratingPreview}
           data-testid="onboarding-email-preview-btn"
-          className="gap-2 bg-amber-500 hover:bg-amber-600 text-white"
+          className="gap-2 bg-slate-900 hover:bg-slate-800 text-white"
         >
           {isGeneratingPreview ? (
-            <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Genererar…</>
+            <><Loader2 className="w-3.5 h-3.5 animate-spin" /> {t('onboarding.generating')}</>
           ) : (
-            <><Sparkles className="w-3.5 h-3.5" /> Generera förhandsvisning</>
+            <><Sparkles className="w-3.5 h-3.5" /> {t('onboarding.generatePreview')}</>
           )}
         </Button>
       </div>
@@ -804,7 +814,7 @@ const EmailPreviewPanel = memo(function EmailPreviewPanel({
           className="text-xs text-amber-700 bg-amber-100 border border-amber-200 rounded px-2 py-1.5"
           data-testid="onboarding-email-preview-cv-warning"
         >
-          Ditt CV är kort — ladda upp en längre version för ett mer personligt utkast.
+          {t('onboarding.shortCvWarning')}
         </p>
       ) : null}
       {isGeneratingPreview ? (

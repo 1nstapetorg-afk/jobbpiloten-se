@@ -38,6 +38,16 @@ import { dirname, resolve } from 'node:path'
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const ROOT = resolve(__dirname, '..', '..')
 
+// 2026-10-20 (i18n) — the Swedish legal prose moved out of the page
+// components into a locale dictionary so the pages can render in
+// sv/en. `lib/i18n/legal.js` is now the single source of truth for the
+// Swedish legal TEXT; the regulatory claims locked below (12-month
+// retention, force-majeure 60-day clause, AI-processing disclosures,
+// subprocessor list) still live there and must not regress. Structural
+// locks (file existence, testids, cross-links, cookie-table shape)
+// still assert against the page sources.
+const LEGAL_SRC = readFileSync(resolve(ROOT, 'lib/i18n/legal.js'), 'utf8')
+
 // ---- /privacy ----
 
 test('app/privacy/page.js exists', () => {
@@ -53,16 +63,20 @@ test('/privacy includes the new AI-behandling section (Part 9 spec)', () => {
   // EU/EES, protected by SCC (Standard Contractual Clauses) and the
   // EU-US Data Privacy Framework. All four claims are distinct and
   // independently droppable — we lock each.
-  const src = readFileSync(resolve(ROOT, 'app/privacy/page.js'), 'utf8')
+  const src = LEGAL_SRC
   assert.match(src, /AI-behandling/, 'Missing "AI-behandling" section title')
   assert.match(src, /Groq/, 'Missing Groq mention in AI-behandling section')
   // Round-80 followup (2026-08-02): the disclosed model is now
-  // qwen/qwen3.6-27b — the privacy page must name the ACTUAL model
+  // qwen/qwen3.8-27b — the privacy page must name the ACTUAL model
   // the app uses (llama-3.3-70b-versatile was swapped out before its
   // 2026-08-16 shutdown; an outdated model name in a GDPR disclosure
   // is itself a false-claim regression).
-  assert.match(src, /qwen\/qwen3\.6-27b/, 'Missing qwen/qwen3.6-27b model reference (specific model = more accountable claim)')
+  assert.match(src, /qwen\/qwen3\.8-27b/, 'Missing qwen/qwen3.8-27b model reference (specific model = more accountable claim)')
   assert.match(src, /används inte för att träna/, 'Missing "not used for training" disclaimer')
+  // (i18n) The processing-region claim is now bolded via the
+  // dictionary's `**…**` mini-markdown (rendered to <strong> by the
+  // page's md() helper), so anchor on the `**…utanför EU/EES…**`
+  // source form rather than the rendered <strong> tag.
   // Round-34.2: claim is now "OUTSIDE EU/EES", not "within". A future
   // maintainer reverting to the original EU/EES hosting claim would
   // be making a false GDPR statement about Groq's data residency.
@@ -75,13 +89,13 @@ test('/privacy includes the new AI-behandling section (Part 9 spec)', () => {
   //       <strong>inom</strong> guard fails (regulatory regression)
   assert.match(
     src,
-    /<strong>[^<]*utanför\s*EU\/EES[^<]*<\/strong>/,
-    'AI-behandling must include a <strong>-formatted claim that processing happens utanför EU/EES (Round-34.2 corrected the original inaccurate claim; preserve the bold claim)'
+    /\*\*[^*]*utanför\s*EU\/EES[^*]*\*\*/,
+    'AI-behandling must include a bolded claim that processing happens utanför EU/EES (Round-34.2 corrected the original inaccurate claim; preserve the bold claim)'
   )
   assert.doesNotMatch(
     src,
-    /<strong>[^<]*inom\s*EU\/EES[^<]*<\/strong>/,
-    'AI-behandling must NOT contain a <strong> "inom EU/EES" block (regulatory regression to the original Round-34 inaccuracy)'
+    /\*\*[^*]*inom\s*EU\/EES[^*]*\*\*/,
+    'AI-behandling must NOT contain a bold "inom EU/EES" claim (regulatory regression to the original Round-34 inaccuracy)'
   )
   assert.match(src, /SCC/, 'Missing SCC (Standard Contractual Clauses) legal basis')
   assert.match(src, /Data Privacy Framework|DPF/, 'Missing DPF / Data Privacy Framework legal basis')
@@ -90,7 +104,7 @@ test('/privacy includes the new AI-behandling section (Part 9 spec)', () => {
 test('/privacy includes the new Personnummer section (Part 9 spec)', () => {
   // The spec requires: encrypted at rest, only collected for AF
   // reporting, never shared with third parties.
-  const src = readFileSync(resolve(ROOT, 'app/privacy/page.js'), 'utf8')
+  const src = LEGAL_SRC
   assert.match(src, /Personnummer/, 'Missing "Personnummer" section title')
   assert.match(src, /Krypteras i vila/, 'Missing "encrypted at rest" wording')
   assert.match(src, /Delas aldrig med tredje part/, 'Missing "never shared with third parties" wording')
@@ -100,7 +114,7 @@ test('/privacy includes the new Personnummer section (Part 9 spec)', () => {
 test('/privacy includes the new Underleverantörer section (Part 9 spec)', () => {
   // The spec lists 5 specific subprocessors: Stripe, MongoDB, Vercel,
   // Groq, Clerk. All 5 must be present.
-  const src = readFileSync(resolve(ROOT, 'app/privacy/page.js'), 'utf8')
+  const src = LEGAL_SRC
   assert.match(src, /Underleverantörer/, 'Missing "Underleverantörer" section title')
   for (const name of ['Stripe', 'MongoDB', 'Vercel', 'Groq', 'Clerk']) {
     assert.ok(src.includes(name), `Missing subprocessor: ${name}`)
@@ -113,7 +127,7 @@ test('/privacy Datalagring mentions the 12-månader rule (Part 9 spec)', () => {
   // efter avslutad prenumeration. Därefter anonymiseras eller raderas."
   // A regression that drops this back to the old "så länge du är
   // kund" wording would weaken the retention commitment.
-  const src = readFileSync(resolve(ROOT, 'app/privacy/page.js'), 'utf8')
+  const src = LEGAL_SRC
   assert.match(src, /12 månader efter avslutad prenumeration/, 'Missing 12-month retention rule')
   // Match the semantic contract: "auto-anonymization OR auto-deletion
   // after 12 months". We accept either the passive of "radera"
@@ -153,7 +167,7 @@ test('/terms includes the new Förnyelse section (Part 9 spec)', () => {
   // The spec requires a 7-dagars påminnelse before any renewal.
   // A regression that drops the explicit day-count would weaken the
   // consumer-protection posture.
-  const src = readFileSync(resolve(ROOT, 'app/terms/page.js'), 'utf8')
+  const src = LEGAL_SRC
   assert.match(src, /Förnyelse/, 'Missing "Förnyelse" section title')
   assert.match(src, /7 dagar innan/, 'Missing "7 days before" renewal reminder')
 })
@@ -162,7 +176,7 @@ test('/terms includes the new Force majeure section (Part 9 spec)', () => {
   // The spec requires an explicit force majeure section. We also lock
   // the 60-dagars uppsägnings­rätt clause (a consumer protection
   // strengthening that the original spec called out).
-  const src = readFileSync(resolve(ROOT, 'app/terms/page.js'), 'utf8')
+  const src = LEGAL_SRC
   assert.match(src, /Force majeure/, 'Missing "Force majeure" section title')
   assert.match(src, /60 dagar/, 'Missing 60-day termination right clause')
 })
@@ -203,10 +217,13 @@ test('/legal/cookies renders the 3-category summary block', () => {
     /data-testid=\{`cookies-summary-\$\{label\.toLowerCase\(\)\}`\}/,
     'Expected SummaryCard to render a dynamic data-testid via the label.toLowerCase() template literal',
   )
-  // All three Swedish labels must be present as SummaryCard invocations.
-  assert.match(src, /label="Nödvändiga"/)
-  assert.match(src, /label="Analys"/)
-  assert.match(src, /label="Marknadsföring"/)
+  // All three category labels must be present as SummaryCard invocations.
+  // (2026-10-20 i18n) The label copy moved into the locale dictionary
+  // (cookies.summary.*), so anchor on those keys — the three-card
+  // structure and dynamic testid contract are unchanged.
+  assert.match(src, /label=\{c\.summary\.necessary\}/)
+  assert.match(src, /label=\{c\.summary\.analytics\}/)
+  assert.match(src, /label=\{c\.summary\.marketing\}/)
 })
 
 test('/legal/cookies renders the cookie table with the 5 necessary cookies', () => {

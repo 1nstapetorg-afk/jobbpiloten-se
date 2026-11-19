@@ -24,7 +24,7 @@ const ROOT = path.resolve(__dirname, '..', '..')
 const ROUTE = fs.readFileSync(path.join(ROOT, 'app', 'api', 'admin', 'ai-status', 'route.js'), 'utf8')
 
 const TPD_MESSAGE =
-  '429 Rate limit reached for model `qwen/qwen3.6-27b` in organization `org_x` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 199997, Requested 1900. Please try again in 14m11s.'
+  '429 Rate limit reached for model `qwen/qwen3.8-27b` in organization `org_x` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 199997, Requested 1900. Please try again in 14m11s.'
 
 // Strip every LLM key + mock flags so each fresh import starts from a
 // known state, then invoke fn(probeGroqHealth) with fetch stubbed.
@@ -66,7 +66,7 @@ function okResponse() {
     id: 'chatcmpl-test',
     object: 'chat.completion',
     created: 1700000000,
-    model: 'qwen/qwen3.6-27b',
+    model: 'qwen/qwen3.8-27b',
     choices: [{ index: 0, message: { role: 'assistant', content: 'pong' }, finish_reason: 'stop' }],
     usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
   })

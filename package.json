@@ -26,7 +26,13 @@
         "test:unit": "node scripts/run-unit-tests.mjs",
         "lighthouse": "lhci autorun",
         "test:scope": "node tests/unit/lint-scope.test.mjs",
-        "lint:scope": "node scripts/lint-scope.mjs"
+        "lint:scope": "node scripts/lint-scope.mjs",
+        "i18n:audit": "node scripts/audit-translations.mjs",
+        "i18n:audit:strict": "node scripts/audit-translations.mjs --strict",
+        "verify": "yarn i18n:audit --strict && yarn lint:scope && yarn lint:await-async && yarn lint:field-patterns",
+        "release:check": "yarn verify && yarn test:unit",
+        "prebuild": "yarn i18n:audit --strict",
+        "mobile:sync": "node scripts/mobile-sync.mjs"
     },
     "dependencies": {
         "@capgo/capacitor-inappbrowser": "^8.15.2",

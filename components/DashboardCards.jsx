@@ -59,7 +59,7 @@ export function TrendBadge({ trend, delta }) {
  * even after the user leaves the tab open for hours. Amber accent matches
  * the rest of the brand palette. Renders nothing if `hideUntil` is set.
  */
-export function NextCronBanner({ hideUntil = null }) {
+export function NextCronBanner({ hideUntil = null, nextUpdate = 'Nästa uppdatering:', cronTagline = 'AI letar nya matchande jobb varje morgon.' }) {
   const [now, setNow] = useState(() => new Date())
 
   // Visibility-aware ticker. We pause the interval when the tab is hidden
@@ -105,10 +105,10 @@ export function NextCronBanner({ hideUntil = null }) {
       className="flex items-center gap-2 px-3 py-2 rounded-lg bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-200 text-amber-800 text-xs sm:text-sm shadow-sm"
     >
       <Clock className="w-4 h-4 shrink-0" aria-hidden="true" />
-      <span className="font-medium">Nästa uppdatering:</span>
+      <span className="font-medium">{nextUpdate}</span>
       <span>{text}</span>
       {!hideUntil && (
-        <span className="ml-auto text-amber-700/70 hidden sm:inline">AI letar nya matchande jobb varje morgon.</span>
+        <span className="ml-auto text-amber-700/70 hidden sm:inline">{cronTagline}</span>
       )}
     </div>
   )

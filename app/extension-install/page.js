@@ -130,7 +130,7 @@ function InstallSteps({ extensionInstalled }) {
           className="flex items-start gap-4 rounded-lg border border-slate-200 bg-white p-4"
           data-testid={`install-step-${step.n}`}
         >
-          <div className="shrink-0 w-9 h-9 rounded-full bg-gradient-to-br from-amber-400 to-orange-500 flex items-center justify-center text-white font-bold text-sm shadow-sm">
+          <div className="shrink-0 w-9 h-9 rounded-full bg-slate-900 flex items-center justify-center text-white font-bold text-sm shadow-sm">
             {step.n}
           </div>
           <div className="flex-1 min-w-0">

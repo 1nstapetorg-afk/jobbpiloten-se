@@ -174,6 +174,18 @@ export default async function middleware(req) {
       if (process.env.NODE_ENV !== 'production' && getDemoUserId(req)) {
         return NextResponse.next();
       }
+      // Signed-out visitors must land on the sign-in page. Relying on
+      // `auth.protect()` alone made Clerk's dev-browser handshake
+      // (`x-clerk-auth-reason: protect-rewrite, dev-browser-missing`)
+      // rewrite the request to `/clerk_<timestamp>`, which has no
+      // route in this app — so a direct visit to /dashboard,
+      // /onboarding or /settings returned a hard 404 instead of the
+      // sign-in page. An explicit redirect delivers exactly what the
+      // comment above promises, and signed-in users still fall through
+      // to `auth.protect()` for its authorization checks.
+      if (!auth.userId) {
+        return NextResponse.redirect(new URL('/sign-in', req.url));
+      }
       await auth.protect();
     }
   });

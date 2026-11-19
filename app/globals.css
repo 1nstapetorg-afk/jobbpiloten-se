@@ -132,4 +132,44 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
+
+  /* ---- Mobile / native-shell (Capacitor) basics -------------------
+     These rules only change behaviour on touch devices, so desktop
+     browsers keep their current rendering.
+
+     `-webkit-text-size-adjust: 100%` stops iOS Safari from inflating
+     text when the device rotates to landscape. `overscroll-behavior:
+     none` removes the rubber-band scroll that makes a Capacitor
+     webview feel like a web page rather than an app. The tap-highlight
+     rule suppresses the grey flash on every button press.
+
+     `env(safe-area-inset-*)` padding keeps content clear of the notch
+     and the Android navigation bar; it resolves to 0px on desktop and
+     on devices without insets, so existing spacing is unchanged. */
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    overscroll-behavior-y: none;
+  }
+  body {
+    -webkit-tap-highlight-color: transparent;
+    min-height: 100dvh;
+  }
+}
+
+@layer utilities {
+  /* App-shell padding for fixed top/bottom bars in the native shell. */
+  .pt-safe {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .px-safe {
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+  }
+  .min-h-screen-safe {
+    min-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  }
 }

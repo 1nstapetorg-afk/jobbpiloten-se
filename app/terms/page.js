@@ -1,230 +1,172 @@
 import Link from 'next/link'
-import { Plane, CheckCircle2, AlertTriangle, FileText, CreditCard, Ban, ShieldCheck, Mail, Gavel, Clock, Bell, Zap } from 'lucide-react'
+import { FileText, Clock, CheckCircle2, ShieldCheck, CreditCard, Bell, Zap, AlertTriangle, Gavel, Mail } from 'lucide-react'
 import Section from '@/components/legal/Section'
 import { SUPPORT_EMAIL } from '@/lib/siteConfig'
+import { getRequestLocale } from '@/lib/i18n/server'
+import { getLegal } from '@/lib/i18n/legal'
+import { createTranslator } from '@/lib/i18n/translate'
 
-export const metadata = {
-  title: 'Användarvillkor — JobbPiloten',
-  description: 'Villkor för att använda JobbPiloten — prenumerationer, AI-innehåll och ansvarsbegränsning.',
+// Locale-aware SEO metadata (same pattern as app/privacy/page.js).
+export async function generateMetadata() {
+  const locale = await getRequestLocale()
+  const c = getLegal(locale).terms
+  return {
+    title: `${c.title} — JobbPiloten`,
+    description: c.subtitle,
+  }
 }
 
-/**
- * Användarvillkor för JobbPiloten.
- *
- * Skrivna på klarspråk (svenska) för att vara begripliga. Vi tar upp:
- *   - Vilken tjänst som levereras (och inte)
- *   - Användarens ansvar
- *   - Prenumeration, fakturering, uppsägning, ångerrätt (distansavtalslagen)
- *   - AI-genererat innehåll (transparens, äganderätt)
- *   - Ansvarsbegränsning
- *   - Tillämplig lag och tvistlösning (svensk rätt)
- *
- * Round-34 expansion (Part 9 — Trust & Compliance: Legal Text Expansion):
- *  - Section 5 ("Förnyelse") — 7-dagars påminnelse via e-post innan
- *    automatisk förnyelse, så att användaren hinner säga upp i tid.
- *  - Section 9 ("Force majeure") — uttryckligt undantag för händelser
- *    utanför vår kontroll (AF-API driftstopp, groq, stripe, force
- *    majeure enligt svensk rätt).
- *  - Section 8 ("Ansvarsbegränsning") uppdaterad med en explicit
- *    cookie-policy-länk.
- */
-export default function TermsPage() {
+// i18n — Server Component, so we resolve the locale from the request
+// (cookie → Accept-Language → sv) instead of using the client useI18n()
+// hook. Legal prose ships in sv/en only (see lib/i18n/legal.js); other
+// locales fall back to English with a translated notice banner below.
+async function getTermsData() {
+  const locale = await getRequestLocale()
+  return { locale, copy: getLegal(locale), t: createTranslator(locale) }
+}
+
+export default async function TermsPage() {
+  const { locale, copy, t } = await getTermsData()
+  const c = copy.terms
   const updated = '2026-07-12'
+
   return (
     <div className="min-h-screen bg-slate-50">
       <nav className="border-b border-slate-100 bg-white sticky top-0 z-30">
         <div className="container mx-auto px-4 py-3 flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-600 to-blue-600 flex items-center justify-center">
-              <Plane className="w-4 h-4 text-white -rotate-45" />
+              <FileText className="w-4 h-4 text-white" />
             </div>
             <span className="font-semibold">JobbPiloten</span>
           </Link>
-          <Link href="/" className="text-sm text-slate-600 hover:text-slate-900">← Tillbaka till startsidan</Link>
+          <Link href="/" className="text-sm text-slate-600 hover:text-slate-900">{c.backHome}</Link>
         </div>
       </nav>
 
       <main className="container mx-auto px-4 py-12 max-w-3xl">
         <header className="mb-10">
           <div className="inline-flex items-center gap-2 bg-indigo-50 text-indigo-700 text-xs font-semibold px-3 py-1 rounded-full mb-4 border border-indigo-100">
-            <FileText className="w-3 h-3" /> Användarvillkor
+            <FileText className="w-3 h-3" /> {c.title}
           </div>
-          <h1 className="text-4xl md:text-5xl font-bold text-slate-900 leading-tight">Användarvillkor</h1>
+          <h1 className="text-4xl md:text-5xl font-bold text-slate-900 leading-tight">{c.title}</h1>
           <p className="text-slate-600 mt-3 text-lg">
-            Det här gäller när du använder JobbPiloten. Kort, ärligt och på svenska.
+            {c.subtitle}
           </p>
           <p className="text-xs text-slate-400 mt-3 flex items-center gap-1.5">
-            <Clock className="w-3 h-3" /> Senast uppdaterad: {updated}
+            <Clock className="w-3 h-3" /> {c.updated}: {updated}
           </p>
         </header>
 
+        <LegalNotice locale={locale} t={t} />
+
         <div className="rounded-2xl bg-white border border-slate-100 shadow-sm divide-y divide-slate-100">
-          <Section icon={CheckCircle2} title="1. Vad JobbPiloten är — och inte är">
-            <p><strong>Vad tjänsten gör:</strong></p>
+          <Section icon={CheckCircle2} title={c.s1title}>
+            <p><strong>{c.s1what}</strong></p>
             <ul className="list-disc pl-6 mt-2 space-y-1">
-              <li>Söker lediga jobb från Arbetsförmedlingens öppna API baserat på din profil.</li>
-              <li>Genererar personliga brev via AI som du kan granska, regenerera och kopiera.</li>
-              <li>Genererar en PDF-Aktivitetsrapport du kan skicka till Arbetsförmedlingen.</li>
-              <li>Skickar push-notiser när nya matchande jobb hittas (om du har aktiverat det).</li>
+              {c.s1li.map((item, i) => <li key={i}>{item}</li>)}
             </ul>
             <p className="mt-3">
-              <strong>Vad tjänsten inte gör:</strong> JobbPiloten <em>skickar aldrig ansökningar åt dig</em>.
-              Du granskar varje AI-genererat brev och skickar själv via arbetsgivarens egen kanal.
+              <strong>{c.s1not}</strong> {c.s1notBody}
             </p>
           </Section>
 
-          <Section icon={ShieldCheck} title="2. Ditt ansvar som användare">
+          <Section icon={ShieldCheck} title={c.s2title}>
             <ul className="list-disc pl-6 space-y-1">
-              <li>Du ansvarar för att uppgifterna i din profil är korrekta och uppdaterade.</li>
-              <li>Du ansvarar för att granska varje AI-genererat brev innan du skickar det.</li>
-              <li>Du får inte använda tjänsten för massutskick, spam eller i strid med arbetsgivares villkor.</li>
-              <li>Du ansvarar för att ditt konto och ditt lösenord inte delas med andra.</li>
+              {c.s2li.map((item, i) => <li key={i}>{item}</li>)}
             </ul>
           </Section>
 
-          <Section icon={CreditCard} title="3. Prenumeration och betalning">
+          <Section icon={CreditCard} title={c.s3title}>
             <ul className="list-disc pl-6 space-y-1">
-              <li>Vi erbjuder tre abonnemang: <strong>Basic</strong> (124 kr/mån), <strong>Professional</strong> (291 kr/mån) och <strong>Elite</strong> (666 kr/mån).</li>
-              <li>Årsbetalning ger två månader rabatt.</li>
-              <li>Professional och Elite inkluderar 14 dagars gratis provperiod — du kan avbryta innan provperioden löper ut utan att bli fakturerad.</li>
-              <li>Betalning hanteras av <strong>Stripe</strong>. Vi ser aldrig ditt kortnummer.</li>
-              <li>Faktura och kvitton skickas via e-post av Stripe.</li>
+              {c.s3li.map((item, i) => <li key={i}>{item}</li>)}
             </ul>
           </Section>
 
-          <Section title="4. Uppsägning, paus och ångerrätt">
+          <Section title={c.s4title}>
             <ul className="list-disc pl-6 space-y-2">
-              <li>
-                <strong>Du kan avsluta när som helst</strong> — ett klick räcker. Använd
-                kundportalen (Stripe Billing Portal) från
-                {' '}<Link href="/settings" className="text-indigo-600 hover:underline">Inställningar → Prenumeration</Link>,
-                eller maila <a href={`mailto:${SUPPORT_EMAIL}`} className="text-indigo-600 hover:underline">{SUPPORT_EMAIL}</a>.
-              </li>
-              <li>
-                Vid månadsbetalning löper abonnemanget ut vid periodens slut — <strong>ingen automatisk förlängning</strong> om du säger upp i tid.
-              </li>
-              <li>
-                Vid årsbetalning kan du säga upp när som helst; redan betald period löper ut.
-                <em> Vi återbetalar inte resterande månader</em> om du inte anger särskilda skäl (sjukdom, dubbelbetalning etc.).
-              </li>
-              <li>
-                <strong>Ångerrätt (distansavtalslagen):</strong>Som konsument har du 14 dagars ångerrätt från det att avtalet ingicks.
-                Om du vill utöva ångerrätten kontakta oss inom 14 dagar — vi återbetalar hela beloppet.
-                Om du uttryckligen samtycker till att tjänsten levereras under ångerrättsperioden och avstår från ångerrätten,
-                kan du inte ångra dig efter att tjänsten har levererats i mer än 14 dagar.
-              </li>
+              {c.s4li.map((item, i) => <li key={i}>{item}</li>)}
             </ul>
           </Section>
 
-          <Section icon={Bell} title="5. Förnyelse och påminnelser">
+          <Section icon={Bell} title={c.s5title}>
             <ul className="list-disc pl-6 space-y-2">
-              <li>
-                <strong>7 dagar innan varje förnyelse</strong> skickar vi en påminnelse via e-post till den
-                adress som är kopplad till ditt konto. Mejlet innehåller abonnemang, pris, nästa
-                fakturadatum och en direktlänk till kundportalen där du kan avbryta med ett klick.
-              </li>
-              <li>
-                Påminnelsen är en <strong>service från oss</strong> — inte ett rättsligt krav. Även om
-                mejlet av någon anledning inte levereras (full inbox, felaktig adress, spam-filter)
-                förblir din uppsägningsrätt oförändrad.
-              </li>
-              <li>
-                För abonnemang med <strong>gratis provperiod</strong> skickas påminnelsen dagen innan
-                provperioden övergår i betalperiod, så att du hinner avbryta utan att bli fakturerad.
-              </li>
-              <li>
-                Vill du avsluta <em>innan</em> påminnelsen? Logga in och gå till
-                {' '}<Link href="/settings" className="text-indigo-600 hover:underline">Inställningar → Prenumeration</Link> —
-                avbryt-knappen är tillgänglig dygnet runt.
-              </li>
+              {c.s5li.map((item, i) => <li key={i}>{item}</li>)}
             </ul>
           </Section>
 
-          <Section title="6. AI-genererat innehåll">
+          <Section title={c.s6title}>
             <ul className="list-disc pl-6 space-y-1">
-              <li>Personliga brev skapas av en språkmodell (Groq / OpenAI).</li>
-              <li>Du äger det slutliga brevet. Du får använda, ändra och skicka det fritt.</li>
-              <li>AI:n kan ibland hallucinera fakta. Du är alltid den sista granskningen innan ansökan skickas.</li>
-              <li>Vi recommenderar att du alltid lägger till konkreta detaljer från din egen erfarenhet i brevet.</li>
+              {c.s6li.map((item, i) => <li key={i}>{item}</li>)}
             </ul>
           </Section>
 
-          <Section title="7. Otillåten användning">
-            <p>Du får inte:</p>
+          <Section title={c.s7title}>
+            <p>{c.s7lead}</p>
             <ul className="list-disc pl-6 mt-2 space-y-1">
-              <li>Skicka massiva mängder förfrågningar som belastar våra system.</li>
-              <li>Använda kontot för att utge dig för att vara någon annan.</li>
-              <li>Försöka kringgå betalning eller ge otillbörlig tillgång till tjänsten.</li>
-              <li>Skrapa, sälja vidare eller systematiskt kopiera data från tjänsten.</li>
+              {c.s7li.map((item, i) => <li key={i}>{item}</li>)}
             </ul>
-            <p className="mt-3">Vid missbruk kan vi stänga av kontot utan återbetalning.</p>
+            <p className="mt-3">{c.s7end}</p>
           </Section>
 
-          <Section title="8. Tillgänglighet och ändringar">
+          <Section title={c.s8title}>
             <ul className="list-disc pl-6 space-y-1">
-              <li>Vi strävar efter 99% tillgänglighet men kan inte garantera det (underhåll, driftstopp, tredje parts API).</li>
-              <li>Vi kan uppdatera funktioner och priser. Vi meddelar minst 30 dagar innan en prishöjning via e-post.</li>
-              <li>Vi kan komma att uppdatera dessa villkor. Den senaste versionen finns alltid på denna sida, och fortsatt användning innebär acceptans.</li>
-              <li>För information om cookies, se vår <Link href="/legal/cookies" className="text-indigo-600 hover:underline" data-testid="terms-cookies-link">cookie-policy</Link>.</li>
+              {c.s8li.map((item, i) => <li key={i}>{item}</li>)}
+              <li>
+                {copy.locale === 'sv' ? 'För information om cookies, se vår ' : 'For information about cookies, see our '}
+                <Link href="/legal/cookies" className="text-indigo-600 hover:underline" data-testid="terms-cookies-link">
+                  {copy.locale === 'sv' ? 'cookie-policy' : 'cookie policy'}
+                </Link>.
+              </li>
             </ul>
           </Section>
 
-          <Section icon={Zap} title="9. Force majeure">
-            <p>
-              Vi är befriade från ansvar för förseningar eller bristande leverans som beror på
-              händelser utanför vår kontroll. Exempel på sådana händelser:
-            </p>
+          <Section icon={Zap} title={c.s9title}>
+            <p>{c.s9a}</p>
             <ul className="list-disc pl-6 mt-2 space-y-1">
-              <li><strong>Driftstopp hos tredje part</strong> — Arbetsförmedlingens API, Stripe, Groq, Clerk, Vercel eller MongoDB Atlas.</li>
-              <li><strong>Force majeure enligt svensk rätt</strong> — krig, naturkatastrof, pandemi, eldsvåda, myndighetsbeslut.</li>
-              <li><strong>Strejk, lockout eller blockad</strong> som vi inte råder över.</li>
-              <li><strong>Cyberattacker, DDoS eller säkerhetsincidenter</strong> hos underleverantörer.</li>
+              {c.s9li.map((item, i) => <li key={i}>{item}</li>)}
             </ul>
-            <p className="mt-3">
-              Om en force majeure-situation varar längre än 60 dagar har du rätt att säga upp
-              abonnemanget utan uppsägnings­tid och få redan betald period återbetalad proportionellt.
-            </p>
+            <p className="mt-3">{c.s9end}</p>
           </Section>
 
-          <Section icon={AlertTriangle} title="10. Ansvarsbegränsning">
-            <p>
-              JobbPiloten tillhandahåller ett verktyg för att <em>underlätta</em> ditt jobbsökande.
-              Vi ansvarar inte för:
-            </p>
+          <Section icon={AlertTriangle} title={c.s10title}>
+            <p>{c.s10a}</p>
             <ul className="list-disc pl-6 mt-2 space-y-1">
-              <li>Huruvida du faktiskt får jobb, intervjuer eller svar från arbetsgivare.</li>
-              <li>Innehållet i AI-genererade brev (du granskar alltid innan du skickar).</li>
-              <li>Driftstopp hos tredje part (Arbetsförmedlingen, Clerk, Stripe, Groq) — se avsnitt 9 ovan.</li>
-              <li>Indirekta skador eller utebliven vinst.</li>
+              {c.s10li.map((item, i) => <li key={i}>{item}</li>)}
             </ul>
-            <p className="mt-3">
-              Vår maximala ersättningsskyldighet begränsas till det belopp du betalat för tjänsten de senaste 12 månaderna.
-            </p>
+            <p className="mt-3">{c.s10end}</p>
           </Section>
 
-          <Section icon={Gavel} title="11. Tillämplig lag och tvist">
-            <p>
-              Dessa villkor regleras av <strong>svensk rätt</strong>. Tvister ska i första hand lösas genom
-              dialog med oss. Om vi inte kommer överens kan tvisten prövas av svensk allmän domstol,
-              med Stockholms tingsrätt som första instans för konsumenttvister.
-            </p>
+          <Section icon={Gavel} title={c.s11title}>
+            <p>{c.s11a}</p>
             <p className="mt-2">
-              Som konsument kan du också använda EU-kommissionens
-              {' '}<a href="https://ec.europa.eu/consumers/odr/" target="_blank" rel="noopener noreferrer" className="text-indigo-600 hover:underline">online-plattform för tvistlösning</a>.
+              {c.s11b}{' '}
+              <a href="https://ec.europa.eu/consumers/odr/" target="_blank" rel="noopener noreferrer" className="text-indigo-600 hover:underline">{c.s11link}</a>.
             </p>
           </Section>
 
-          <Section icon={Mail} title="12. Kontakt">
+          <Section icon={Mail} title={c.s12title}>
             <p>
-              Frågor om villkoren? Maila <a href={`mailto:${SUPPORT_EMAIL}`} className="text-indigo-600 hover:underline">{SUPPORT_EMAIL}</a>.
+              {c.s12a} <a href={`mailto:${SUPPORT_EMAIL}`} className="text-indigo-600 hover:underline">{SUPPORT_EMAIL}</a>.
             </p>
           </Section>
         </div>
 
         <p className="text-xs text-slate-400 mt-8 text-center">
-          Läs också vår <Link href="/privacy" className="underline hover:text-slate-900">integritetspolicy</Link> för information om hur vi hanterar dina uppgifter.
+          {c.footer} <Link href="/privacy" className="underline hover:text-slate-900">{c.footerLink}</Link> {c.footerTail}
         </p>
       </main>
+    </div>
+  )
+}
+
+function LegalNotice({ locale, t }) {
+  if (locale === 'sv' || locale === 'en') return null
+  const msg = t('legal.notice')
+  if (!msg || msg === 'legal.notice') return null
+  return (
+    <div className="mb-6 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+      {msg}
     </div>
   )
 }
