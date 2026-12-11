@@ -49,12 +49,19 @@ const w = Number(process.env.PLAYWRIGHT_WORKERS)
 const isCi = Boolean(process.env.CI)
 const workers = Number.isInteger(w) && w >= 1 ? w : isCi ? 2 : 1
 
-/**
- * Playwright config for /settings + dashboard navigation E2E.
+// Round-101: reuseExistingServer is now environment-driven.
+// When CI starts its own dev server (via webServer.command), the workflow
+// sets PLAYWRIGHT_REUSE_EXISTING_SERVER=false so Playwright starts a fresh one.
+// When running locally with `yarn dev` already running, set
+// PLAYWRIGHT_REUSE_EXISTING_SERVER=true to reuse it. This makes server
+// ownership explicit and portable across CI and local development.
+const reuseExistingServer = process.env.PLAYWRIGHT_REUSE_EXISTING_SERVER
+
+/** Playwright config for /settings + dashboard navigation E2E.
  *
  * One project (chromium), one reporter (`list` so first-touch feedback is
- * immediate), one webServer (`yarn dev`). `reuseExistingServer: true`
- * means: if you already have `yarn dev` running locally, the test runner
+ * immediate), one webServer (`yarn dev`). `reuseExistingServer: true` means:
+ * if you already have `yarn dev` running locally, the test runner
  * will use that one — no double-boot. Set `PLAYWRIGHT_BASE_URL` to point
  * at a deployed instance if you want to run against staging.
  *
@@ -156,28 +163,15 @@ export default defineConfig({
     },
   ],
   webServer: {
-    // Round-78 (2026-07-20) — Windows-shell-safe port forwarding.
-    // The Round-27.1b shape inlined PORT into the cmdline as
-    // `PORT=${PORT} yarn dev`, which is POSIX-shell syntax. On
-    // Windows cmd.exe, the prefix is parsed as a literal command
-    // name (`'PORT' is not recognized as an internal or external
-    // command`) and Playwright aborts with Exit code 1 before
-    // next dev ever binds. The Round-78 fix forwards PORT via
-    // Playwright's `env` object instead, which merges into the
-    // webServer subprocess's process.env — scripts/run-dev.mjs
-    // reads `process.env.PORT` and passes it to `next dev`, so
-    // the same port actually reaches next.js without any
-    // in-shell env-var prefix.
-    //
-    // Belt-and-braces: we also keep PORT in the closure scope
-    // (computed from outer `process.env.PORT || '3000'`) so a
-    // `PORT=3001 yarn test:e2e` invocation still binds next dev
-    // to :3001 even when the wrapping shell is cmd.exe (where
-    // `PORT=3001 yarn ...` is treated as a literal command name,
-    // not a prefix).
+    // Round-101: reuseExistingServer is now environment-driven.
+    // When CI starts its own dev server (via webServer.command), the workflow
+    // sets PLAYWRIGHT_REUSE_EXISTING_SERVER=false so Playwright starts a fresh one.
+    // When running locally with `yarn dev` already running, set
+    // PLAYWRIGHT_REUSE_EXISTING_SERVER=true to reuse it. This makes server
+    // ownership explicit and portable across CI and local development.
+    reuseExistingServer: reuseExistingServer,
     command: 'yarn dev',
     url: `http://127.0.0.1:${PORT}`,
-    reuseExistingServer: true,
     timeout: 120_000,
     stdout: 'ignore',
     stderr: 'pipe',

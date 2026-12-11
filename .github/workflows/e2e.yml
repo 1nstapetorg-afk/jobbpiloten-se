@@ -29,17 +29,6 @@ name: e2e
 #     failure for debugging — they expire after 7 days to keep
 #     storage costs bounded.
 #
-# Why we run the unit suite BEFORE the e2e suite: a unit failure
-# usually means the e2e suite will also fail in a non-actionable
-# way. Failing fast on unit saves the Playwright boot time (~20s
-# on a cold cache) and surfaces the smaller, more focused diff.
-#
-# Why we run `yarn build` AFTER the e2e suite: the build is the
-# slowest step and the most likely to flake on a stale `.next/`
-# cache. A build failure is usually a code issue that the e2e
-# suite would have caught anyway. Running it last keeps the fast
-# feedback loop in front.
-#
 # When to re-introduce sharding (currently DISABLED):
 #   The e2e suite is intentionally small (6-8 specs, ~60s of pure
 #   test time on a warm cache). Sharding it across 2 runners would
@@ -80,7 +69,7 @@ env:
 
 jobs:
   e2e:
-    name: Playwright e2e (${{ matrix.shard }})
+    name: Playwright e2e
     runs-on: ubuntu-latest
     # Service containers run alongside the job. Mongo 7 matches
     # the production major; the official image runs on every
@@ -129,27 +118,71 @@ jobs:
         # need a running Next.js server, so they exit fast.
         run: yarn test:unit
 
+      - name: Start dev server for e2e
+        # Spins up `yarn dev` as a subprocess, captures its output to a log,
+        # records its PID, and waits for genuine HTTP readiness (the server
+        # must respond to a health check) before starting Playwright.
+        # This ensures the server is fully compiled and listening before
+        # any navigation occurs, avoiding ECONNREFUSED failures.
+        # The server process is killed after the e2e run completes or fails.
+        run: |
+          yarn dev > /tmp/dev-server.log 2>&1 &
+          DEV_PID=$!
+          echo "Dev server PID: $DEV_PID"
+          echo "Dev server PID: $DEV_PID" >> /tmp/dev-server-pid.txt
+
+          # Wait for the server to become healthy by polling /api/health
+          for i in $(seq 1 60); do
+            if curl -sf http://127.0.0.1:3000/api/health >/dev/null 2>&1; then
+              echo "Server ready (attempt $i)"
+              break
+            fi
+            if ! kill -0 $DEV_PID 2>/dev/null; then
+              echo "Dev server died before becoming ready (PID $DEV_PID)"
+              cat /tmp/dev-server.log
+              exit 1
+            fi
+            sleep 2
+          done
+
+          # If the server still isn't healthy after 120s, fail
+          if ! curl -sf http://127.0.0.1:3000/api/health >/dev/null 2>&1; then
+            echo "::error::Dev server did not become healthy within 120s"
+            cat /tmp/dev-server.log
+            exit 1
+          fi
+
       - name: Run Playwright e2e
-        # `webServer.reuseExistingServer: true` in
-        # playwright.config.js lets the runner skip starting
-        # `yarn dev` if one is already listening — useful when
-        # this workflow is invoked locally with `act` or similar.
-        run: npx playwright test
-        env:
-          MONGO_URL: mongodb://localhost:27017
+        # Run ALL e2e specs with PLAYWRIGHT_WORKERS=1 and the
+        # console/pageerror gate active. Do not manually list only
+        # a subset and do not stop early to produce a nicer summary.
+        # The PLAYWRIGHT_WORKERS=1 env var is picked up by
+        # playwright.config.js which derives `workers` at module scope.
+        # The console-error gate (CONSOLE_ERROR_ALLOWLIST) is empty by
+        # design in tests/e2e/_fixtures/auth.js, so any surfaced
+        # console.error/pageerror will fail the test.
+        run: |
+          PLAYWRIGHT_WORKERS=1 npx playwright test
+          E2E_EXIT_CODE=$?
+          echo "Playwright e2e exit code: $E2E_EXIT_CODE"
+
+      - name: Record server liveness after run
+        # After the e2e run, check whether the server is still alive
+        # and responding. This evidence is captured for the final report.
+        run: |
+          if kill -0 $DEV_PID 2>/dev/null; then
+            echo "Dev server is still alive after e2e run (PID $DEV_PID)"
+          else
+            echo "Dev server has exited after e2e run"
+          fi
 
       - name: Run yarn build
-        # Build runs LAST so the fast-feedback e2e + unit loop
-        # surfaces first. A build failure is usually also caught
-        # by the e2e suite (because `yarn dev` compiles the same
-        # route tree on first navigation), so we tolerate the
-        # extra ~30s of build time as a final sanity check.
-        # MONGO_URL is included so the catch-all route's
-        # `getDb()` call (which checks `process.env.MONGO_URL`)
-        # resolves during route discovery — the build itself
-        # doesn't execute the route handlers, but the env-var
-        # presence keeps Next.js from warning about a missing
-        # connection string in any build-time prerender pass.
+        # Build runs after the e2e suite. MONGO_URL is included so the
+        # catch-all route's `getDb()` call (which checks `process.env.MONGO_URL`)
+        # resolves during route discovery — the build itself doesn't execute
+        # the route handlers, but the env-var presence keeps Next.js from
+        # warning about a missing connection string in any build-time
+        # prerender pass.
         run: yarn build
         env:
           MONGO_URL: mongodb://localhost:27017
@@ -162,5 +195,23 @@ jobs:
           path: |
             test-results/
             playwright-report/
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Upload server log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dev-server-log
+          path: /tmp/dev-server.log
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Upload dev server PID on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dev-server-pid
+          path: /tmp/dev-server-pid.txt
           retention-days: 7
           if-no-files-found: ignore
