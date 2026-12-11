@@ -25,7 +25,7 @@ function fmtDate(d) {
   if (!d) return '—'
   const x = new Date(d)
   if (Number.isNaN(x.getTime())) return '—'
-  return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`
+  return `${x.getUTCFullYear()}-${String(x.getUTCMonth() + 1).padStart(2, '0')}-${String(x.getUTCDate()).padStart(2, '0')}`
 }
 
 /**

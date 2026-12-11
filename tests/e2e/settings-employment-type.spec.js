@@ -1,4 +1,5 @@
 import { test, expect } from './_fixtures/auth'
+import { openSettingsSection } from './_helpers/settingsSections'
 
 /**
  * E2E spec for the multi-select Anställningstyp picker on /settings.
@@ -19,6 +20,7 @@ import { test, expect } from './_fixtures/auth'
 test.describe('Settings: multi-select Anställningstyp', () => {
   test('checkboxes round-trip through the patch + persist across reload', async ({ page }) => {
     await page.goto('/settings')
+    await openSettingsSection(page, 'career')
     await page.waitForSelector('[data-testid="settings-employmentType"]', {
       state: 'visible',
       timeout: 20_000,
@@ -53,6 +55,7 @@ test.describe('Settings: multi-select Anställningstyp', () => {
     // The other three (praktik, tillsvidare, visstid) stay
     // unchecked.
     await page.reload()
+    await openSettingsSection(page, 'career')
     await page.waitForSelector('[data-testid="settings-employmentType-heltid"]', {
       state: 'visible',
       timeout: 20_000,

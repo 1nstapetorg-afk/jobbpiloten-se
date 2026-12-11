@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { Plane } from 'lucide-react'
 import { SignIn as ClerkSignIn } from '@clerk/nextjs'
 import Link from 'next/link'
@@ -16,7 +16,14 @@ import LanguageSwitcher from '@/components/LanguageSwitcher'
 
 export default function SignInPage() {
   const t = useT()
+  const searchParams = useSearchParams()
+  // Allow forcing demo-mode login via ?demo=1 even when Clerk keys are
+  // configured — useful for local development / when Google OAuth is
+  // not available on the Clerk instance. Does not change the default
+  // Clerk-first behaviour (locked by social-provider-render.test.mjs).
+  const forceDemo = searchParams.get('demo') === '1'
   const useClerk = isClerkConfigured()
+  const effectiveClerk = useClerk && !forceDemo
   const [demoEmail, setDemoEmail] = useState('')
   const [loading, setLoading] = useState(false)
   const router = useRouter()
@@ -64,18 +71,26 @@ export default function SignInPage() {
             <p className="mt-2 text-slate-600">{t('auth.signIn.subtitle')}</p>
           </div>
 
-          {useClerk ? (
-            <ClerkSignIn
-              path="/sign-in"
-              routing="path"
-              signUpUrl="/sign-up"
-              appearance={{
-                elements: {
-                  rootBox: 'mx-auto',
-                  card: 'shadow-xl border border-slate-100',
-                },
-              }}
-            />
+          {effectiveClerk ? (
+            <>
+              <ClerkSignIn
+                path="/sign-in"
+                routing="path"
+                signUpUrl="/sign-up"
+                afterSignInUrl="/dashboard"
+                afterSignUpUrl="/onboarding"
+                appearance={{
+                  elements: {
+                    rootBox: 'mx-auto',
+                    card: 'shadow-xl border border-slate-100',
+                  },
+                }}
+              />
+              <p className="mt-4 text-center text-xs text-slate-500">
+                Problem med Google-inloggning?{' '}
+                <Link href="/sign-in?demo=1" className="text-indigo-600 hover:underline">Logga in i demoläge</Link>
+              </p>
+            </>
           ) : (
             <Card className="shadow-xl border border-slate-100">
               <CardHeader>

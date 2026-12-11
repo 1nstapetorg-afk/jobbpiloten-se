@@ -80,6 +80,7 @@ export default function LanguageSwitcher({ variant = 'nav', className = '' }) {
       <DropdownMenuTrigger asChild>
         <button
           type="button"
+          suppressHydrationWarning
           data-testid="language-switcher"
           aria-label={label}
           title={label}

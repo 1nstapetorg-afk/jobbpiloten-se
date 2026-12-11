@@ -129,6 +129,16 @@ export default async function middleware(req) {
   ]);
 
   const clerkMw = clerkMiddleware(async (auth, req) => {
+    // 2026-12-08 — Clerk v6/v7 middleware API fix ("Google login doesn't
+    // work, forced into demo mode"). `auth` in a `clerkMiddleware`
+    // handler is a CALLABLE (AuthFn): it resolves the auth object with
+    // `await auth()` and carries exactly one property, `protect()`.
+    // There is NO `auth.userId`. The previous code read `auth.userId`,
+    // which was therefore always `undefined`, so every authenticated
+    // request looked signed-out: `/dashboard` 307'd to `/sign-in`, Clerk
+    // sent the signed-in user back, and the visitor looped between the
+    // two — only the demo-cookie pass-through below got anyone in.
+    const { userId } = await auth()
     if (isProtectedRoute(req)) {
       // Round-80 / Bug 2 fix: API fetches must get a JSON 401, never
       // an HTML /sign-in redirect. The dashboard's
@@ -140,7 +150,7 @@ export default async function middleware(req) {
       // 401s JSON with the same `{ error: 'Unauthorized' }` shape).
       const url = new URL(req.url);
       if (url.pathname.startsWith('/api/')) {
-        if (!auth.userId) {
+        if (!userId) {
           // Round-85: demo-identity fallback. When Clerk has no session
           // for this request but a demo cookie/header is present, pass
           // through — the route's own requireAuth (lib/auth.js) resolves
@@ -183,7 +193,7 @@ export default async function middleware(req) {
       // sign-in page. An explicit redirect delivers exactly what the
       // comment above promises, and signed-in users still fall through
       // to `auth.protect()` for its authorization checks.
-      if (!auth.userId) {
+      if (!userId) {
         return NextResponse.redirect(new URL('/sign-in', req.url));
       }
       await auth.protect();

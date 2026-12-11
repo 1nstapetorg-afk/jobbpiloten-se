@@ -103,7 +103,7 @@ function hashTestTitle(title) {
 }
 
 export const test = base.extend({
-  context: async ({ context }, use, testInfo) => {
+  context: async ({ context, baseURL }, use, testInfo) => {
     // Round-31: per-test clerkId. workerIndex is stable per-worker
     // (process-level). titleHash is stable per-test (deterministic
     // across re-runs + worker pool sizes). Both feed into the
@@ -114,13 +114,15 @@ export const test = base.extend({
     const workerIdx = testInfo.workerIndex ?? 0
     const titleHash = hashTestTitle(testInfo.title)
     const demoClerkId = `demo-user-001-w${workerIdx}-h${titleHash}`
+    // Cookie origin follows `baseURL` (127.0.0.1 by default) instead of a
+    // hard-coded 'localhost' domain: Playwright's apiRequestContext and the
+    // browser must both send this cookie, and a domain-fixed cookie silently
+    // stops matching the moment the harness host changes.
     await context.addCookies([
       {
         name: 'demoUserId',
         value: demoClerkId,
-        domain: 'localhost',
-        path: '/',
-        expires: -1,
+        url: baseURL,
         httpOnly: false,
         sameSite: 'Lax',
       },
@@ -165,6 +167,26 @@ export const test = base.extend({
         // access — fall through. Server-side cookie is still set so
         // the API routes still auth the request; only client-side
         // useUser() would render without a user.
+      }
+      // Round-99 — Clerk-configured non-production. The suite runs
+      // against an .env that may carry REAL Clerk keys (the local
+      // dev secret), so `useUser()` takes the Clerk branch and,
+      // with no Clerk session in the test context, reports the user
+      // as signed out. Every spec that asserts the signed-in demo
+      // identity (extension-auth-handshake, dashboard-auto-sync,
+      // env-aware-dashboard-url, …) then renders the SIGN_IN block.
+      // Seed the explicit demo flag that the "Logga in som
+      // demo-användare" button sets (hooks/useAuth.js →
+      // FORCE_DEMO_KEY) so the client resolves the seeded
+      // localStorage.demoUser exactly as it does for a demo-mode
+      // .env. Production ignores the flag and a real Clerk session
+      // still wins, so this only affects non-production runs.
+      try {
+        window.localStorage.setItem('jobbpiloten_forceDemo', '1')
+      } catch (_) {
+        // privacy-mode localStorage throw — Clerk-configured runs
+        // may then see the signed-out branch; the seed cookie still
+        // authenticates the API routes.
       }
       // Round-84: seed the cookie-consent dismissal too so the fixed
       // bottom CookieConsent banner never renders under the fixture

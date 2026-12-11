@@ -36,10 +36,10 @@ export const dynamic = 'force-dynamic'
 
 export async function GET(req) {
   try {
-    const auth = await requireAuth(req)
-    if (auth.error) return auth.error
+    const { userId, error } = await requireAuth(req)
+    if (error) return error
     const db = await getDb()
-    const answers = await listSavedAnswers(db, auth.userId)
+    const answers = await listSavedAnswers(db, userId)
     return NextResponse.json({ ok: true, answers })
   } catch (err) {
     console.error('[saved-answers] GET error:', err?.message || err)
@@ -52,8 +52,8 @@ export async function GET(req) {
 
 export async function POST(req) {
   try {
-    const auth = await requireAuth(req)
-    if (auth.error) return auth.error
+    const { userId, error } = await requireAuth(req)
+    if (error) return error
     let body
     try {
       body = await req.json()
@@ -73,7 +73,7 @@ export async function POST(req) {
       )
     }
     const db = await getDb()
-    const doc = await upsertSavedAnswer(db, auth.userId, parsed.data)
+    const doc = await upsertSavedAnswer(db, userId, parsed.data)
     return NextResponse.json({ ok: true, answer: doc })
   } catch (err) {
     console.error('[saved-answers] POST error:', err?.message || err)
@@ -86,8 +86,8 @@ export async function POST(req) {
 
 export async function DELETE(req) {
   try {
-    const auth = await requireAuth(req)
-    if (auth.error) return auth.error
+    const { userId, error } = await requireAuth(req)
+    if (error) return error
     const { searchParams } = new URL(req.url)
     const id = searchParams.get('id')
     if (!id) {
@@ -97,7 +97,7 @@ export async function DELETE(req) {
       )
     }
     const db = await getDb()
-    const deleted = await deleteSavedAnswer(db, auth.userId, id)
+    const deleted = await deleteSavedAnswer(db, userId, id)
     return NextResponse.json({ ok: true, deleted })
   } catch (err) {
     console.error('[saved-answers] DELETE error:', err?.message || err)

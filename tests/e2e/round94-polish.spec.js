@@ -100,24 +100,57 @@ test.describe('Round-94: star-pop save animation', () => {
     })
 
     const star = page.getByTestId('toggle-saved').first()
-    const before = await star.getAttribute('data-saved')
+    const starSelector = '[data-testid="toggle-saved"]'
+    // Read the starting state from the LIVE node. Re-querying inside
+    // page.evaluate (instead of a Locator handle) is what makes the
+    // read atomic: the star's optimistic flip remounts it, and a
+    // stale handle can resolve to a detached node whose attributes
+    // read as '' — which used to leave `before` empty and send the
+    // test down the wrong expected branch.
+    const before = await page.evaluate((sel) => {
+      const el = document.querySelector(sel)
+      return el ? el.getAttribute('data-saved') : null
+    }, starSelector)
+    expect(before === 'true' || before === 'false').toBe(true)
     await star.click()
 
-    // Optimistic flip: data-saved toggles immediately.
-    await expect(star).toHaveAttribute('data-saved', before === 'true' ? 'false' : 'true', {
-      timeout: 5_000,
-    })
-
-    // Server-confirmed state: the saved star remounts inside the
-    // Round-94 animation span. When saved=true the span carries the
-    // `animate-star-pop` class (the 360° spin + scale bounce).
-    if ((await star.getAttribute('data-saved')) === 'true') {
-      await expect(star.locator('span.animate-star-pop')).toBeVisible({ timeout: 10_000 })
-    } else {
-      // Un-save path: the outline star returns and the animation span
-      // is gone.
-      await expect(star.locator('span.animate-star-pop')).toHaveCount(0)
-    }
+    const expected = before === 'true' ? 'false' : 'true'
+    // The Round-94 contract has two observable halves held in ONE
+    // poll so a remount between the optimistic flip and the
+    // server-confirmed render cannot split them across reads:
+    //   1. data-saved settles on the toggled value (server-confirmed);
+    //   2. saved=true mounts the `animate-star-pop` span (360° spin
+    //      + scale bounce), saved=false removes it.
+    // The span is transient, so `sawPop` remembers it across polls —
+    // an un-save that flashes the burst before unmounting still
+    // satisfies the "span is gone" half.
+    let sawPop = false
+    await expect
+      .poll(
+        async () => {
+          const state = await page.evaluate((sel) => {
+            const el = document.querySelector(sel)
+            if (!el) return { present: false, saved: null, pop: false }
+            return {
+              present: true,
+              saved: el.getAttribute('data-saved'),
+              pop: !!el.querySelector('span.animate-star-pop'),
+            }
+          }, starSelector)
+          if (state.pop) sawPop = true
+          if (!state.present) return 'star-unmounted'
+          if (state.saved !== expected) return `saved=${state.saved}`
+          if (expected === 'false') return 'ok'
+          return sawPop ? 'ok' : 'awaiting-pop-span'
+        },
+        {
+          timeout: 10_000,
+          message: `star should settle on data-saved=${expected} (with the animation span ${
+            expected === 'true' ? 'mounted' : 'absent'
+          })`,
+        },
+      )
+      .toBe('ok')
   })
 })
 
@@ -250,13 +283,42 @@ test.describe('Round-94: prefers-reduced-motion audit', () => {
     const span = star.locator('span.animate-star-pop')
     await expect(span).toBeVisible({ timeout: 10_000 })
     await expect(span).toHaveClass(/motion-reduce:animate-none/)
-    const duration = await span.evaluate(
-      (el) => getComputedStyle(el).animationDuration,
-    )
+
+    // Duration read MUST be atomic (Round-99). `span.evaluate(...)`
+    // resolves the locator once, then measures: a React remount
+    // between the class assertion and the measurement leaves
+    // getComputedStyle running against a DETACHED node, whose
+    // declaration is empty — parseFloat('') is NaN and the bare
+    // `toBeLessThan` then fails on arithmetic, not on the contract.
+    // The poll re-queries the live node and parses INSIDE the same
+    // page.evaluate, so the duration it returns always belongs to an
+    // element that is actually in the document.
     // 0.01ms (global guard) or 0s (animate-none) — anything >= 1ms
     // means the 360° spin would actually play for a reduced-motion
-    // user.
-    expect(parseFloat(duration)).toBeLessThan(1)
+    // user. The whole read (query + isConnected guard + parse) stays
+    // inside ONE evaluate, and the `< 1` assertion is the poll's own
+    // terminal assertion: a detached or unparsable node returns null,
+    // which fails here instead of comparing NaN. No second read runs
+    // after the poll, so no remount can slip between measurement and
+    // assertion.
+    await expect
+      .poll(
+        async () =>
+          page.evaluate(() => {
+            const el = document.querySelector(
+              '[data-testid="toggle-saved"] span.animate-star-pop',
+            )
+            if (!el || !el.isConnected) return null
+            const parsed = parseFloat(getComputedStyle(el).animationDuration)
+            return Number.isFinite(parsed) ? parsed : null
+          }),
+        {
+          timeout: 10_000,
+          message:
+            'the star-pop span must expose a readable animation duration < 1ms (0.01ms from the global motion guard, or 0s from animate-none)',
+        },
+      )
+      .toBeLessThan(1)
   })
 })
 

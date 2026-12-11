@@ -1,4 +1,5 @@
 import { test, expect } from './_fixtures/auth'
+import { openSettingsSection } from './_helpers/settingsSections'
 import { PDFDocument, StandardFonts } from 'pdf-lib'
 
 /**
@@ -147,6 +148,7 @@ test.describe.serial('All-issues smoke spec', () => {
 
   test('valid text PDF upload: 200 OK + success line + file card renders', async ({ page }) => {
     await page.goto('/settings')
+    await openSettingsSection(page, 'career')
     await page.waitForSelector('[data-testid="settings-cv-dropzone"]', { timeout: 20_000 })
     const bytes = await makeTextPdf('CV smoke fixture Stockholm')
     await page.setInputFiles('[data-testid="settings-cv-fileinput"]', {
@@ -161,6 +163,7 @@ test.describe.serial('All-issues smoke spec', () => {
 
   test('wrong magic bytes: server categorises with specific Swedish 400', async ({ page }) => {
     await page.goto('/settings')
+    await openSettingsSection(page, 'career')
     await page.waitForSelector('[data-testid="settings-cv-dropzone"]', { timeout: 20_000 })
     // Bytes 0..2 are "Hel" — not the %PDF- signature.
     await page.setInputFiles('[data-testid="settings-cv-fileinput"]', {
@@ -184,6 +187,7 @@ test.describe.serial('All-issues smoke spec', () => {
     // clear the size gate (see the image-only 400 branch in
     // app/api/upload-cv/route.js).
     await page.goto('/settings')
+    await openSettingsSection(page, 'career')
     await page.waitForSelector('[data-testid="settings-cv-dropzone"]', { timeout: 20_000 })
     const bytes = await makeImageOnlyPdf()
     await page.setInputFiles('[data-testid="settings-cv-fileinput"]', {

@@ -34,10 +34,12 @@ import {
   Download, Trash2, Save, Loader2, ArrowLeft, ShieldAlert,
   Briefcase, FileUp, AlertTriangle, Upload, Sparkles, Check, Puzzle, Bot,
   MessageSquareQuote, Pencil, Star as StarFill, BookOpen, ListChecks,
+  IdCard, Languages, ChevronDown,
 } from 'lucide-react'
 import CVFileUpload from '@/components/CVFileUpload'
 import ProfileAvatar from '@/components/ProfileAvatar'
 import UserMenu from '@/components/UserMenu'
+import LanguageSwitcher from '@/components/LanguageSwitcher'
 import { AVATARS, AVATAR_ORDER } from '@/components/avatars'
 import { AVATAR_RARITY, RARITY_TIERS } from '@/lib/avatar-keys'
 import { SUPPORT_EMAIL, VAPID_PUBLIC_KEY, EXTENSION_PUBLISHED, EXTENSION_STORE_URL, EXTENSION_INSTALL_GUIDE_PATH } from '@/lib/siteConfig'
@@ -72,6 +74,11 @@ import {
 } from '@/lib/field-taxonomy'
 
 // ---------------------- Helpers ----------------------
+
+// Round-98 — localStorage key for the open accordion section. Kept in
+// module scope so the read, the write and any future deep-link handler
+// can never drift on the string.
+const SETTINGS_OPEN_SECTION_KEY = 'jobbpiloten.settings.openSection'
 
 /** Split a comma-list text field into a cleaned string array, dropping
  *  empties / surrounding whitespace. Used for `jobTitles` and `locations`
@@ -125,7 +132,7 @@ const fmtDate = (d) => {
   const x = new Date(d)
   return Number.isNaN(x.getTime())
     ? '—'
-    : `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`
+    : `${x.getUTCFullYear()}-${String(x.getUTCMonth() + 1).padStart(2, '0')}-${String(x.getUTCDate()).padStart(2, '0')}`
 }
 
 /**
@@ -431,7 +438,76 @@ function buildPatch(profile, form) {
  */
 const PICTURE_MAX_BYTES = 2 * 1024 * 1024 // 2 MB — matches server-side guard
 const PICTURE_ACCEPTED_MIME = new Set(['image/jpeg', 'image/png', 'image/webp'])
+/**
+ * SettingsSection — Round-98 accordion row for /settings.
+ *
+ * The panel is ALWAYS mounted and only ever animated between
+ * `grid-template-rows: 0fr` and `1fr`. That is a hard requirement, not
+ * a nicety: the page owns one big dirty-form state (ProfileEditor), so
+ * conditionally rendering a closed section would unmount its inputs,
+ * drop in-flight uploads and reset half the form. Radix's Accordion
+ * unmounts its Content on close unless every item opts into forceMount,
+ * which is easy to regress — hence this small hand-rolled row.
+ *
+ * Accessibility: a real <button> gives Enter/Space for free,
+ * aria-expanded + aria-controls link header and panel, and `inert`
+ * removes the collapsed subtree from the tab order (the panel is
+ * visually hidden but still in the DOM).
+ */
+function SettingsSection({ id, icon: Icon, title, description, open, onToggle, children }) {
+  const headerId = `settings-section-${id}-header`
+  const panelId = `settings-section-${id}-panel`
+  return (
+    <section className="rounded-xl border border-slate-200 bg-white shadow-card overflow-hidden">
+      <h2 className="m-0">
+        <button
+          type="button"
+          id={headerId}
+          aria-expanded={open ? 'true' : 'false'}
+          aria-controls={panelId}
+          onClick={() => onToggle(id)}
+          data-testid={`settings-section-${id}`}
+          data-open={open ? 'true' : 'false'}
+          className="flex w-full min-h-[64px] items-center gap-3 px-4 sm:px-5 py-3.5 text-left transition-colors hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500"
+        >
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
+            <Icon className="w-4 h-4" aria-hidden="true" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-semibold text-slate-900">{title}</span>
+            {description ? (
+              <span className="mt-0.5 block text-xs leading-snug text-slate-500">{description}</span>
+            ) : null}
+          </span>
+          <ChevronDown
+            className={`h-4 w-4 shrink-0 text-slate-400 transition-transform duration-300 ${open ? 'rotate-180' : ''}`}
+            aria-hidden="true"
+          />
+        </button>
+      </h2>
+      <div
+        id={panelId}
+        role="region"
+        aria-labelledby={headerId}
+        // React 18.3 knows `inert` as a boolean attribute: `true` renders
+        // `inert=""` (panel untabbable while collapsed), `false` omits it.
+        // Passing an empty STRING logs a warning and is treated as false —
+        // which silently left the collapsed fields in the tab order.
+        inert={!open}
+        className={`grid transition-[grid-template-rows] duration-300 ease-out motion-reduce:transition-none ${open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`}
+      >
+        <div className="overflow-hidden">
+          <div className="px-4 sm:px-5 pb-5 pt-1">{children}</div>
+        </div>
+      </div>
+    </section>
+  )
+}
+
 function ProfilePictureSection({ profile, value, onChange, collectedAvatars = [], onCollectedAvatarsChange }) {
+  // Round-97 — this sub-component previously rendered hardcoded Swedish
+  // aria-labels; it needs its own translator binding.
+  const t = useT()
   const initialTab = value?.type === 'upload' ? 'upload' : 'avatar'
   const [tab, setTab] = useState(initialTab)
   const [error, setError] = useState('')
@@ -498,7 +574,7 @@ function ProfilePictureSection({ profile, value, onChange, collectedAvatars = []
     <section className="space-y-4" data-testid="settings-profile-picture">
       <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
         <Sparkles className="w-4 h-4 text-indigo-600" />
-        <h3 className="text-sm font-semibold text-slate-900">Din profilbild</h3>
+        <h3 className="text-sm font-semibold text-slate-900">{t('settings.profilePicture')}</h3>
       </div>
       <p className="text-xs text-slate-500 -mt-1">
         Välj en av våra tecknade avatarer eller ladda upp ett eget foto —
@@ -548,7 +624,7 @@ function ProfilePictureSection({ profile, value, onChange, collectedAvatars = []
       {/* Tabs */}
       <div
         role="tablist"
-        aria-label="Profilbildkälla"
+        aria-label={t('settings.avatarSource')}
         className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1"
       >
         {[
@@ -581,7 +657,7 @@ function ProfilePictureSection({ profile, value, onChange, collectedAvatars = []
         <div
           data-testid="settings-pp-collection-progress"
           className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-700"
-          aria-label="Samlingsstatus för JobbPiloten-avatarerna"
+          aria-label={t('settings.avatarCollectionAria')}
         >
           <span className="font-semibold">
             <Sparkles className="w-3 h-3 inline mr-1 text-amber-600" />
@@ -759,7 +835,15 @@ function ProfilePictureSection({ profile, value, onChange, collectedAvatars = []
   )
 }
 
-function ProfileEditor({ profile, onSaved }) {
+// Round-98 — ProfileEditor now renders the page's first four accordion
+// sections (Profil / Personuppgifter / Karriärprofil / MediPlus
+// Auto-Fill) plus the shared save row, because they all share ONE form
+// state and one dirty-patch save. The open/closed state itself lives in
+// SettingsPage (`openSection` + `toggleSection`) so the accordion has a
+// single owner and only one section can be open at a time;
+// `autoFillExtras` lets the page drop the extension cards into the
+// Auto-Fill panel without lifting any form state out of here.
+function ProfileEditor({ profile, onSaved, openSection, onToggleSection, autoFillExtras }) {
   const t = useT()
   // Form state. `jobTitles` and `locations` are kept as comma-separated
   // strings (single text input) — split into arrays only at save time.
@@ -924,22 +1008,34 @@ function ProfileEditor({ profile, onSaved }) {
   }
 
   return (
-    <div className="space-y-6">
-      {/* ---- Profilbild (top of form so users see their face first) ---- */}
-      <ProfilePictureSection
-        profile={profile}
-        value={form.profilePicture}
-        onChange={(v) => setField('profilePicture', v)}
-        collectedAvatars={form.collectedAvatars}
-        onCollectedAvatarsChange={(next) => setField('collectedAvatars', next)}
-      />
+    <div className="space-y-3">
+      {/* ---- Profil (avatar picker + photo upload) ---- */}
+      <SettingsSection
+        id="profil"
+        icon={User}
+        title={t('settings.sectionProfile')}
+        description={t('settings.sectionProfileDesc')}
+        open={openSection === 'profil'}
+        onToggle={onToggleSection}
+      >
+        <ProfilePictureSection
+          profile={profile}
+          value={form.profilePicture}
+          onChange={(v) => setField('profilePicture', v)}
+          collectedAvatars={form.collectedAvatars}
+          onCollectedAvatarsChange={(next) => setField('collectedAvatars', next)}
+        />
+      </SettingsSection>
 
       {/* ---- Personuppgifter ---- */}
-      <section className="space-y-4">
-        <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
-          <User className="w-4 h-4 text-indigo-600" />
-          <h3 className="text-sm font-semibold text-slate-900">Personuppgifter</h3>
-        </div>
+      <SettingsSection
+        id="personal"
+        icon={IdCard}
+        title={t('settings.sectionPersonal')}
+        description={t('settings.sectionPersonalDesc')}
+        open={openSection === 'personal'}
+        onToggle={onToggleSection}
+      >
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="space-y-1.5">
             <Label htmlFor="fullName">{t('settings.fullName')}</Label>
@@ -985,7 +1081,7 @@ function ProfileEditor({ profile, onSaved }) {
           </div>
           {/* 2026-07-21 (Round-73 / BUG F) — split nuvarande arbete */}
           <div className="space-y-1.5">
-            <Label htmlFor="currentJobTitle">Nuvarande arbete / titel</Label>
+            <Label htmlFor="currentJobTitle">{t('settings.currentJobTitle')}</Label>
             <Input
               id="currentJobTitle"
               data-testid="settings-currentJobTitle"
@@ -995,7 +1091,7 @@ function ProfileEditor({ profile, onSaved }) {
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="currentOrganization">Nuvarande arbetsgivare / organisation</Label>
+            <Label htmlFor="currentOrganization">{t('settings.currentOrganization')}</Label>
             <Input
               id="currentOrganization"
               data-testid="settings-currentOrganization"
@@ -1044,14 +1140,18 @@ function ProfileEditor({ profile, onSaved }) {
             <p className="text-[10px] text-slate-500">{t('settings.afCaseHint')}</p>
           </div>
         </div>
-      </section>
+      </SettingsSection>
 
-      {/* ---- Karriär ---- */}
-      <section className="space-y-4">
-        <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
-          <Briefcase className="w-4 h-4 text-indigo-600" />
-          <h3 className="text-sm font-semibold text-slate-900">{t('settings.careerProfile')}</h3>
-        </div>
+      {/* ---- Karriärprofil (career fields + CV) ---- */}
+      <SettingsSection
+        id="career"
+        icon={Briefcase}
+        title={t('settings.sectionCareer')}
+        description={t('settings.sectionCareerDesc')}
+        open={openSection === 'career'}
+        onToggle={onToggleSection}
+      >
+        <div className="space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="space-y-1.5 sm:col-span-2">
             <Label htmlFor="jobTitles">{t('settings.jobTitles')}</Label>
@@ -1070,7 +1170,7 @@ function ProfileEditor({ profile, onSaved }) {
               data-testid="settings-locations"
               value={form.locations}
               onChange={(e) => setField('locations', e.target.value)}
-              placeholder="Stockholm, Göteborg, Distans"
+              placeholder={t('settings.locationsPlaceholder')}
             />
           </div>
           <div className="space-y-1.5">
@@ -1139,7 +1239,7 @@ function ProfileEditor({ profile, onSaved }) {
 
         {/* Industries to avoid — checkbox row */}
         <div className="space-y-2">
-          <Label>Branscher att undvika</Label>
+          <Label>{t('settings.avoidIndustries')}</Label>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             {INDUSTRY_OPTIONS.map((ind) => (
               <label
@@ -1156,11 +1256,11 @@ function ProfileEditor({ profile, onSaved }) {
             ))}
           </div>
         </div>
-      </section>
+        </div>
 
-      {/* ---- CV ---- */}
-      <section className="space-y-4">
-        <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
+        {/* ---- CV ---- */}
+        <div className="space-y-4 pt-4 mt-4 border-t border-slate-100">
+        <div className="flex items-center gap-2">
           <FileUp className="w-4 h-4 text-indigo-600" />
           <h3 className="text-sm font-semibold text-slate-900">CV-fil</h3>
         </div>
@@ -1185,14 +1285,14 @@ function ProfileEditor({ profile, onSaved }) {
             this textarea is a fallback that only matters when no file
             is attached. */}
         <div className="space-y-1.5 pt-3 border-t border-dashed border-slate-200">
-          <Label htmlFor="cvSummary">Eller skriv manuell sammanfattning</Label>
+          <Label htmlFor="cvSummary">{t('settings.manualSummary')}</Label>
           <Textarea
             id="cvSummary"
             ref={cvSummaryRef}
             data-testid="settings-cvSummary"
             value={form.cvSummary}
             onChange={(e) => setField('cvSummary', e.target.value)}
-            placeholder="Valfri kort sammanfattning. AI:n använder CV-filen om den finns — detta är ett reservalternativ."
+                          placeholder={t('settings.manualSummaryPlaceholder')}
             rows={4}
             maxLength={1500}
           />
@@ -1234,7 +1334,7 @@ function ProfileEditor({ profile, onSaved }) {
             >
               <Download className="w-3 h-3 mr-1" /> Ladda ner CV-PDF
             </a>
-            <span className="text-[10px] text-slate-400">Resultatfokus — ton: starka verb, mätbara effekter.</span>
+            <span className="text-[10px] text-slate-400">{t('settings.resultFocus')}</span>
           </div>
           {/* Part 5 — CV formatting cleanup hint. Surfaces the
               detectCvFormattingIssues() output above the textarea
@@ -1311,15 +1411,20 @@ function ProfileEditor({ profile, onSaved }) {
             </div>
           )}
         </div>
-      </section>
-
-      {/* ---- 2026-07-16 (Round-12) — Auto-fill-inställningar ---- */}
-      <section className="space-y-4" data-testid="settings-round12-autofill">
-        <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
-          <ListChecks className="w-4 h-4 text-indigo-600" />
-          <h3 className="text-sm font-semibold text-slate-900">{t('settings.autoFillSettings')}</h3>
         </div>
-        <p className="text-xs text-slate-500 -mt-1 leading-relaxed">
+      </SettingsSection>
+
+      {/* ---- MediPlus Auto-Fill (field settings + extension) ---- */}
+      <SettingsSection
+        id="autofill"
+        icon={ListChecks}
+        title={t('settings.sectionAutoFill')}
+        description={t('settings.sectionAutoFillDesc')}
+        open={openSection === 'autofill'}
+        onToggle={onToggleSection}
+      >
+        <div className="space-y-4" data-testid="settings-round12-autofill">
+        <p className="text-xs text-slate-500 leading-relaxed">
           Dessa fält styr hur JobbPiloten-tillägget fyller i ansökningsformulär åt dig.
           Kryssrutorna motsvarar ja/nej-frågor (körkort, arbetstillstånd, erfarenhet, språk, etc.).
           Dropdowns och datum används för frågor om ålder, kön och nationalitet.
@@ -1374,7 +1479,7 @@ function ProfileEditor({ profile, onSaved }) {
                 ))}
               </SelectContent>
             </Select>
-            <p className="text-[10px] text-slate-500">Styr vilka branschspecifika fält som visas nedan och som tillägget besvarar automatiskt.</p>
+            <p className="text-[10px] text-slate-500">{t('settings.industryFieldsHint')}</p>
           </div>
           {form.industry && (
             <MemoIndustryFieldsForm
@@ -1476,7 +1581,7 @@ function ProfileEditor({ profile, onSaved }) {
             />
           </div>
           <div className="space-y-1.5 sm:col-span-2">
-            <Label htmlFor="phoneCountryCode">Telefon landskod (default +46)</Label>
+            <Label htmlFor="phoneCountryCode">{t('settings.phoneCountryCodeLabel')}</Label>
             <Input
               id="phoneCountryCode"
               data-testid="settings-phoneCountryCode"
@@ -1485,7 +1590,7 @@ function ProfileEditor({ profile, onSaved }) {
               placeholder="+46"
               maxLength={8}
             />
-            <p className="text-[10px] text-slate-500">Används i dropdown-menyn för landskod på ansökningsformulär.</p>
+            <p className="text-[10px] text-slate-500">{t('settings.phoneCountryCodeHint')}</p>
           </div>
         </div>
 
@@ -1555,7 +1660,13 @@ function ProfileEditor({ profile, onSaved }) {
             />
           </div>
         </div>
-      </section>
+        </div>
+
+        {/* Extension install + connected devices live in this same panel:
+            they ARE the Auto-Fill surface (settings the extension reads,
+            then the thing that consumes them). */}
+        {autoFillExtras}
+      </SettingsSection>
 
       {/* ---- Save row ---- */}
       <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-100">
@@ -1604,7 +1715,7 @@ function SubscriptionCard({ subscription, profile, onPortal }) {
       <Card className="border-0 shadow-sm" data-testid="settings-subscription">
         <CardHeader>
           <CardTitle className="flex items-center gap-2"><CreditCard className="w-5 h-5 text-indigo-600" /> Prenumeration</CardTitle>
-          <CardDescription>Ingen aktiv prenumeration hittades.</CardDescription>
+          <CardDescription>{t('settings.noActiveSubscription')}</CardDescription>
         </CardHeader>
         <CardContent>
           <p className="text-sm text-slate-600">
@@ -1637,7 +1748,7 @@ function SubscriptionCard({ subscription, profile, onPortal }) {
         <CardTitle className="flex items-center gap-2">
           <CreditCard className="w-5 h-5 text-indigo-600" /> Prenumeration
         </CardTitle>
-        <CardDescription>Hantera din plan och fakturering via Stripe.</CardDescription>
+        <CardDescription>{t('settings.managePlanDesc')}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
@@ -1739,7 +1850,7 @@ function NotificationsCard({ pushActive, onToggle, pushLoading }) {
               ? <><Loader2 className="w-3 h-3 mr-1 animate-spin" /> Laddar...</>
               : pushActive
                 ? <><BellOff className="w-3 h-3 mr-1" /> Avaktivera</>
-                : <><Bell className="w-3 h-3 mr-1" /> Aktivera push-notiser</>}
+                : <><Bell className="w-3 h-3 mr-1" /> {t('settings.enablePush')}</>}
           </Button>
         </div>
         <p className="text-xs text-slate-500 mt-3 leading-relaxed">
@@ -1759,6 +1870,11 @@ function NotificationsCard({ pushActive, onToggle, pushLoading }) {
  * irreversible actions. Empty / wrong phrases are rejected server-side too.
  */
 function DeleteAccountDialog({ open, onOpenChange, onConfirm, deleting, deletionResult }) {
+  // Round-98 — this dialog rendered whenever /settings mounted and used
+  // `t()` without ever declaring the translator, so every visit to
+  // /settings crashed with "ReferenceError: t is not defined" and the
+  // page's ErrorBoundary replaced the whole page with "Något gick fel".
+  const t = useT()
   const [phrase, setPhrase] = useState('')
   const phraseOk = phrase === 'RADERA MITT KONTO'
 
@@ -1806,7 +1922,7 @@ function DeleteAccountDialog({ open, onOpenChange, onConfirm, deleting, deletion
               disabled={deleting}
             />
             {phrase && !phraseOk && (
-              <p className="text-xs text-red-600">Frasen stämmer inte — skriv exakt som visas ovan.</p>
+              <p className="text-xs text-red-600">{t('settings.phraseMismatch')}</p>
             )}
           </div>
         </div>
@@ -1823,7 +1939,7 @@ function DeleteAccountDialog({ open, onOpenChange, onConfirm, deleting, deletion
           >
             {deleting
               ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Raderar...</>
-              : <><Trash2 className="w-4 h-4 mr-2" /> Radera permanent</>}
+              : <><Trash2 className="w-4 h-4 mr-2" /> {t('settings.deletePermanently')}</>}
           </Button>
         </DialogFooter>
 
@@ -1928,7 +2044,7 @@ function AIUsageCard({ stats, loading, onToggle, toggleLoading }) {
             onCheckedChange={onToggle}
             disabled={toggleLoading}
             data-testid="settings-ai-toggle"
-            aria-label="Aktivera AI-svar på okända frågor"
+            aria-label={t('settings.aiAnswersToggleAria')}
           />
         </div>
         {/* --- Usage counter --- */}
@@ -1982,7 +2098,7 @@ function AIUsageCard({ stats, loading, onToggle, toggleLoading }) {
             ))}
           </ul>
           <div className="mt-3 text-xs text-slate-500">
-            <a href="/#priser" className="underline hover:text-slate-700">Se pris &nbsp;→</a>
+            <a href="/#priser" className="underline hover:text-slate-700">{t('settings.viewPricing')} &nbsp;→</a>
           </div>
         </div>
       </CardContent>
@@ -2101,7 +2217,7 @@ function BrowserExtensionCard({ sessions, loading, onDisconnectOne, disconnectin
       <CardDescription>{t('settings.connectedDevices')}</CardDescription>
     </CardHeader>
     <CardContent className="space-y-4">
-      {loading ? <Skeleton className="h-9 w-full" /> : sessions.length === 0 ? <div className="text-sm text-slate-600">Inga anslutna enheter</div> : (
+      {loading ? <Skeleton className="h-9 w-full" /> : sessions.length === 0 ? <div className="text-sm text-slate-600">{t('settings.noDevices')}</div> : (
         <ul className="space-y-2">{sessions.map((s) => {
           // Pop-up-driven mints carry `source: 'extension-popup-auth'`
           // (see app/extension-auth/page.js + app/api/extension/token/route.js).
@@ -2149,7 +2265,7 @@ function DisconnectAllDialog({ open, onOpenChange, onConfirm, disconnecting }) {
   return (<Dialog open={open} onOpenChange={onOpenChange}>
     <DialogContent><DialogHeader><DialogTitle>{t('settings.logoutAll')}</DialogTitle></DialogHeader>
       <Input value={phrase} onChange={(e) => setPhrase(e.target.value)} placeholder="LOGGA UT ALLA" />
-      <DialogFooter><Button onClick={onConfirm} disabled={!phraseOk || disconnecting}>Logga ut alla</Button></DialogFooter>
+      <DialogFooter><Button onClick={onConfirm} disabled={!phraseOk || disconnecting}>{t('settings.logoutAllShort')}</Button></DialogFooter>
     </DialogContent>
 </Dialog>)}
 
@@ -2669,7 +2785,7 @@ function AnswerMemoryCard() {
                               onClick={saveEdit}
                               className="h-7 text-xs bg-indigo-600 hover:bg-indigo-700 text-white"
                               data-testid={`settings-saved-answer-save-${it.id}`}
-                            >Spara svar</Button>
+                            >{t('settings.saveAnswer')}</Button>
                           </div>
                         </div>
                       </div>
@@ -2750,6 +2866,29 @@ export default function SettingsPage() {
   const [aiStats, setAiStats] = useState(null)
   const [aiLoading, setAiLoading] = useState(true)
   const [aiToggleLoading, setAiToggleLoading] = useState(false)
+  // Round-98 — accordion state. One section open at a time (an empty
+  // string means every section is collapsed); the choice persists in
+  // localStorage so a returning user lands where they left off. The
+  // `hydrated` ref keeps the persist-effect from clobbering the stored
+  // value with the default before the restore-effect has applied it.
+  const [openSection, setOpenSection] = useState('profil')
+  const sectionHydrated = useRef(false)
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(SETTINGS_OPEN_SECTION_KEY)
+      if (saved !== null) setOpenSection(saved)
+    } catch (_) { /* private mode / storage disabled */ }
+    sectionHydrated.current = true
+  }, [])
+  useEffect(() => {
+    if (!sectionHydrated.current) return
+    try {
+      window.localStorage.setItem(SETTINGS_OPEN_SECTION_KEY, openSection)
+    } catch (_) { /* ignore quota errors */ }
+  }, [openSection])
+  const toggleSection = useCallback((id) => {
+    setOpenSection((prev) => (prev === id ? '' : id))
+  }, [])
 
   const load = useCallback(async () => {
     try {
@@ -3004,7 +3143,7 @@ export default function SettingsPage() {
       // Round-94: skeleton loading state mirrors the settings layout
       // (sticky nav + page header + profile card) so content swaps in
       // without a layout jump or a spinner flash.
-      <div className="min-h-screen bg-slate-50" data-testid="settings-loading-skeleton">
+      <div className="min-h-screen bg-slate-50 scheme-light" data-testid="settings-loading-skeleton">
         <div className="border-b bg-white/90 backdrop-blur-md sticky top-0 z-30">
           <div className="container mx-auto px-4 py-3 flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -3025,11 +3164,18 @@ export default function SettingsPage() {
 
   return (
     <ErrorBoundary>
-      <div className="min-h-screen bg-slate-50">
+      {/* Round-98 — `scheme-light` pins the shadcn tokens to their light
+          values for this subtree, and `text-slate-900` pins the inherited
+          text colour (body is `text-foreground`, near-white in dark mode).
+          /settings is a light-only page; without both, a visitor who chose
+          dark on the landing page gets dark Cards (and grey-on-grey muted
+          surfaces) plus near-white inherited text inside these white
+          panels. */}
+      <div className="min-h-screen bg-slate-50 scheme-light text-slate-900">
         <nav className="border-b border-slate-100 bg-white/90 backdrop-blur-md sticky top-0 z-30">
           <div className="container mx-auto px-4 py-3 flex items-center justify-between gap-3">
             <Link href="/" className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-600 to-blue-600 flex items-center justify-center">
+              <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-600 to-indigo-500 flex items-center justify-center">
                 <Plane className="w-4 h-4 text-white -rotate-45" />
               </div>
               <span className="font-semibold">JobbPiloten</span>
@@ -3060,100 +3206,110 @@ export default function SettingsPage() {
           >
             <div className="inline-flex items-center gap-2 bg-indigo-50 text-indigo-700 text-xs font-semibold px-3 py-1 rounded-full mb-3 border border-indigo-100">
               <SettingsIcon className="w-3 h-3" />
-              Konto
+              {t('settings.accountBadge')}
             </div>
-            <h1 className="text-3xl md:text-4xl font-bold text-slate-900">Inställningar</h1>
+            <h1 className="text-3xl md:text-4xl font-bold text-slate-900">{t('settings.pageTitle')}</h1>
             <p className="text-slate-600 mt-2 text-base max-w-2xl">
-              Hantera din profil, prenumeration och notiser. Du kan också exportera eller radera dina uppgifter när som helst.
+              {t('settings.pageSubtitle')}
             </p>
           </motion.div>
 
-          {/* Profile */}
-          <motion.div
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, delay: 0.05, ease: [0.16, 1, 0.3, 1] }}
-            className="mb-6"
-          >
-            <Card className="border-0 shadow-sm">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <User className="w-5 h-5 text-indigo-600" /> Profil
-                </CardTitle>
-                <CardDescription>
-                  Informationen AI:n använder för att skriva dina personliga brev.
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                {profile ? (
-                  <ProfileEditor
-                    key={profile.clerkId || profile.id || 'profile'}
-                    profile={profile}
-                    onSaved={() => load()}
-                  />
-                ) : (
-                  <div className="space-y-3">
-                    <Skeleton className="h-8 w-1/2" />
-                    <Skeleton className="h-8 w-2/3" />
-                    <Skeleton className="h-8 w-1/3" />
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          </motion.div>
+          {/* Round-98 — accordion sections. Order: Profil,
+              Personuppgifter, Karriärprofil and MediPlus Auto-Fill (all
+              rendered by ProfileEditor, which owns the shared form state
+              and the save row), then Prenumeration, Aviseringar,
+              AI-skydd, Språk and Data & exporter. */}
+          <div className="mb-6 space-y-3" data-testid="settings-accordion">
+            {profile ? (
+              <ProfileEditor
+                key={profile.clerkId || profile.id || 'profile'}
+                profile={profile}
+                onSaved={() => load()}
+                openSection={openSection}
+                onToggleSection={toggleSection}
+                autoFillExtras={
+                  <>
+                    <div className="pt-4 mt-4 border-t border-slate-100">
+                      <ExtensionInstallCard
+                        published={EXTENSION_PUBLISHED}
+                        storeUrl={EXTENSION_STORE_URL}
+                        installGuidePath={EXTENSION_INSTALL_GUIDE_PATH}
+                      />
+                    </div>
+                    <div className="pt-4">
+                      <BrowserExtensionCard
+                        sessions={sessions}
+                        loading={loadingSessions}
+                        onDisconnectOne={disconnectOne}
+                        disconnectingOneId={disconnectingOneId}
+                        onDisconnectAll={disconnectAll}
+                        disconnectingAll={disconnectingAll}
+                        onOpenDisconnectAll={() => setDisconnectAllOpen(true)}
+                      />
+                    </div>
+                  </>
+                }
+              />
+            ) : (
+              <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-card">
+                <Skeleton className="h-8 w-1/2" />
+                <Skeleton className="h-8 w-2/3" />
+                <Skeleton className="h-8 w-1/3" />
+              </div>
+            )}
+          </div>
 
-          {/* Subscription */}
-          <motion.div
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, delay: 0.10, ease: [0.16, 1, 0.3, 1] }}
-            className="mb-6"
-          >
-            <SubscriptionCard
-              subscription={subscription}
-              profile={profile}
-              onPortal={openPortal}
-            />
-          </motion.div>
+          {/* Prenumeration */}
+          <div className="mb-6">
+            <SettingsSection
+              id="prenumeration"
+              icon={CreditCard}
+              title={t('settings.sectionSubscription')}
+              description={t('settings.managePlanDesc')}
+              open={openSection === 'prenumeration'}
+              onToggle={toggleSection}
+            >
+              <SubscriptionCard
+                subscription={subscription}
+                profile={profile}
+                onPortal={openPortal}
+              />
+            </SettingsSection>
+          </div>
 
-          {/* Notifications */}
-          <motion.div
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, delay: 0.15, ease: [0.16, 1, 0.3, 1] }}
-            className="mb-6"
-          >
-            <NotificationsCard
-              pushActive={pushActive}
-              pushLoading={pushLoading}
-              onToggle={togglePush}
-            />
-          </motion.div>
-
-          <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, delay: 0.175, ease: [0.16, 1, 0.3, 1] }} className="mb-6">
-            <ExtensionInstallCard
-              published={EXTENSION_PUBLISHED}
-              storeUrl={EXTENSION_STORE_URL}
-              installGuidePath={EXTENSION_INSTALL_GUIDE_PATH}
-            />
-          </motion.div>
-
-          <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, delay: 0.18, ease: [0.16, 1, 0.3, 1] }} className="mb-6">
-            <BrowserExtensionCard sessions={sessions} loading={loadingSessions} onDisconnectOne={disconnectOne} disconnectingOneId={disconnectingOneId} onDisconnectAll={disconnectAll} disconnectingAll={disconnectingAll} onOpenDisconnectAll={() => setDisconnectAllOpen(true)} />
-          </motion.div>
-
-          {/* ---- AI usage / toggle ---- */}
+          {/* Aviseringar */}
+          <div className="mb-6">
+            <SettingsSection
+              id="aviseringar"
+              icon={Bell}
+              title={t('settings.sectionNotifications')}
+              description={t('settings.sectionNotificationsDesc')}
+              open={openSection === 'aviseringar'}
+              onToggle={toggleSection}
+            >
+              <NotificationsCard
+                pushActive={pushActive}
+                pushLoading={pushLoading}
+                onToggle={togglePush}
+              />
+            </SettingsSection>
+          </div>
+          {/* ---- AI-skydd (usage + style + saved answers) ---- */}
           {/* Rendered independently from `profile` because the AI
               card reads from /api/ai-usage only — a profile load
               failure (e.g. unreachable Clerk) shouldn't blank the
               AI counter for the demo user. The card shows its own
               skeleton until aiLoading clears. */}
-          <motion.div
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, delay: 0.19, ease: [0.16, 1, 0.3, 1] }}
-            className="mb-6"
-          >
+          <div className="mb-6">
+            <SettingsSection
+              id="ai"
+              icon={Bot}
+              title={t('settings.sectionAi')}
+              description={t('settings.sectionAiDesc')}
+              open={openSection === 'ai'}
+              onToggle={toggleSection}
+            >
+            <div className="space-y-4">
             {aiLoading ? (
               <Card className="border-0 shadow-sm" data-testid="settings-ai-usage-loading">
                 <CardHeader>
@@ -3176,54 +3332,41 @@ export default function SettingsPage() {
                 toggleLoading={aiToggleLoading}
               />
             )}
-          </motion.div>
-
-          {/* AI-stil för ansökningar (Round-35 / Part 3). Sits right
-              after the AI usage card so the user sees the related
-              "how the AI behaves" controls together. Independent
-              save flow — a single-field PUT to /api/profile-update,
-              not a multi-field form patch — so it manages its own
-              loading + toast state instead of piggybacking on the
-              page-level ProfileEditor. */}
-          <motion.div
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, delay: 0.195, ease: [0.16, 1, 0.3, 1] }}
-            className="mb-6"
-          >
             <AIStyleCard
               currentStyleId={profile?.stylePreference}
               onStyleChanged={() => load()}
             />
-          </motion.div>
-
-          {/* Sparade svar (frontend-förhandsvisning) */}
-          <motion.div
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, delay: 0.195, ease: [0.16, 1, 0.3, 1] }}
-            className="mb-6"
-          >
             <AnswerMemoryCard />
-          </motion.div>
+            </div>
+            </SettingsSection>
+          </div>
+
+
+          {/* Språk */}
+          <div className="mb-6">
+            <SettingsSection
+              id="sprak"
+              icon={Languages}
+              title={t('settings.sectionLanguage')}
+              description={t('settings.sectionLanguageDesc')}
+              open={openSection === 'sprak'}
+              onToggle={toggleSection}
+            >
+              <LanguageSwitcher />
+            </SettingsSection>
+          </div>
 
           {/* Data & privacy */}
-          <motion.div
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, delay: 0.20, ease: [0.16, 1, 0.3, 1] }}
-            className="mb-6"
-          >
-            <Card className="border-0 shadow-sm" data-testid="settings-data">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Database className="w-5 h-5 text-indigo-600" /> Data & integritet
-                </CardTitle>
-                <CardDescription>
-                  Exportera eller radera dina uppgifter — rättigheter enligt GDPR art. 17 och 20.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-5">
+          <div className="mb-6">
+            <SettingsSection
+              id="data"
+              icon={Database}
+              title={t('settings.sectionData')}
+              description={t('settings.sectionDataDesc')}
+              open={openSection === 'data'}
+              onToggle={toggleSection}
+            >
+              <div className="space-y-5" data-testid="settings-data">
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-lg border border-slate-200 p-4 hover:border-slate-300 transition-colors">
                   <div className="space-y-1">
                     <div className="font-medium text-sm text-slate-900 flex items-center gap-2">
@@ -3243,7 +3386,7 @@ export default function SettingsPage() {
                     className="shrink-0"
                   >
                     {exporting
-                      ? <><Loader2 className="w-3 h-3 mr-1 animate-spin" /> Förbereder...</>
+                      ? <><Loader2 className="w-3 h-3 mr-1 animate-spin" /> {t('settings.preparing')}</>
                       : <><Download className="w-3 h-3 mr-1" /> Ladda ner JSON</>}
                   </Button>
                 </div>
@@ -3270,9 +3413,9 @@ export default function SettingsPage() {
                     Radera konto
                   </Button>
                 </div>
-              </CardContent>
-            </Card>
-          </motion.div>
+              </div>
+            </SettingsSection>
+          </div>
 
           {/* Footer light */}
           <footer className="mt-8 text-center text-xs text-slate-400">

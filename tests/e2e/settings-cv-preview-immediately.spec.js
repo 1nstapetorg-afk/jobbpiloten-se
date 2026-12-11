@@ -1,4 +1,5 @@
 import { test, expect } from './_fixtures/auth'
+import { openSettingsSection } from './_helpers/settingsSections'
 
 /**
  * Round-27.3a — the "preview immediately" companion to the CV upload
@@ -33,6 +34,7 @@ import { test, expect } from './_fixtures/auth'
 test.describe('Settings: CV preview immediately (option b seed path)', () => {
   test('seeded cvText renders the file card and the success line on first paint', async ({ page }) => {
     await page.goto('/settings')
+    await openSettingsSection(page, 'career')
 
     // The file card must mount immediately on first paint — no upload
     // step, no clearCv wipe. This is the option (b) contract: the

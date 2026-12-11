@@ -53,11 +53,13 @@ const entries = []
   }
 }
 
-test('(1) validator extracts exactly 73 FIELD_PATTERNS entries from content.js', () => {
+test('(1) validator extracts exactly 75 FIELD_PATTERNS entries from content.js', () => {
   // 2026-08-03 (Round-81): 57 -> 73 — the 16 industry-specific boolean
   // entries (canLiftHeavy, canShiftWork, hasCareAssistantEducation, …)
   // were added for the industry taxonomy integration.
-  assert.equal(entries.length, 73, `expected 73 entries; got ${entries.length}. The Round-46 count lock lives here — splits: address split into 4 sub-patterns (gata + gatuadress + street + simple-street + city-närhet-rejection) per the Monday Bug-2 fix; zip and city use the existing project pattern; Round-81 added 16 industry booleans. If this fails, the content.js #FIELD_PATTERNS table moved.`)
+  // 2026-12-07 (Round-97): 73 -> 75 — two Swedish recruiter "choice"
+  // questions (nuvarande sysselsättning, senaste anställning).
+  assert.equal(entries.length, 75, `expected 75 entries; got ${entries.length}. The Round-46 count lock lives here — splits: address split into 4 sub-patterns (gata + gatuadress + street + simple-street + city-närhet-rejection) per the Monday Bug-2 fix; zip and city use the existing project pattern; Round-81 added 16 industry booleans. If this fails, the content.js #FIELD_PATTERNS table moved.`)
 })
 
 // ----------------------------------------------------------------------

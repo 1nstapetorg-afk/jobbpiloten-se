@@ -1,4 +1,5 @@
 import { test, expect } from './_fixtures/auth'
+import { openSettingsSection } from './_helpers/settingsSections'
 
 /**
  * E2E spec for the Avatar picker on /settings.
@@ -38,6 +39,7 @@ test.describe.serial('Settings: profile picture picker', () => {
 
   test('renders the profile picture section with a default avatar when nothing is saved', async ({ page }) => {
     await page.goto('/settings')
+    await openSettingsSection(page, 'profil')
     await page.waitForSelector('[data-testid="settings-profile-picture"]', {
       state: 'visible',
       timeout: 20_000,
@@ -60,6 +62,7 @@ test.describe.serial('Settings: profile picture picker', () => {
 
   test('avatar picker lists 16 avatars and selecting an entry updates the live preview', async ({ page }) => {
     await page.goto('/settings')
+    await openSettingsSection(page, 'profil')
     await page.waitForSelector('[data-testid="settings-profile-picture"]', {
       state: 'visible',
       timeout: 20_000,
@@ -100,6 +103,7 @@ test.describe.serial('Settings: profile picture picker', () => {
 
   test('saving a chosen avatar round-trips via /api/profile-update and clears dirty state', async ({ page }) => {
     await page.goto('/settings')
+    await openSettingsSection(page, 'profil')
     await page.waitForSelector('[data-testid="settings-profile-picture"]', {
       state: 'visible',
       timeout: 20_000,
@@ -119,6 +123,7 @@ test.describe.serial('Settings: profile picture picker', () => {
     // preview still shows piloten — proving the data round-tripped
     // through MongoDB rather than just living in component state.
     await page.reload()
+    await openSettingsSection(page, 'profil')
     await page.waitForSelector('[data-testid="settings-profile-picture"]', {
       state: 'visible',
       timeout: 20_000,
@@ -129,6 +134,7 @@ test.describe.serial('Settings: profile picture picker', () => {
 
   test('clear button restores the default JobbPiloten plane circle', async ({ page }) => {
     await page.goto('/settings')
+    await openSettingsSection(page, 'profil')
     await page.waitForSelector('[data-testid="settings-profile-picture"]', {
       state: 'visible',
       timeout: 20_000,
@@ -157,6 +163,7 @@ test.describe.serial('Settings: profile picture picker', () => {
     expect([200, 404]).toContain(resetRes.status())
 
     await page.goto('/settings')
+    await openSettingsSection(page, 'profil')
     await page.waitForSelector('[data-testid="settings-profile-picture"]', {
       state: 'visible',
       timeout: 20_000,
@@ -192,6 +199,7 @@ test.describe.serial('Settings: profile picture picker', () => {
     // was bumped from 12 → 16 by the 2026-07-10 polish bundle
     // (Hjalten/Innovatören/Visionären/Mystikern); see lib/avatar-keys.js.
     await page.reload()
+    await openSettingsSection(page, 'profil')
     await page.waitForSelector('[data-testid="settings-profile-picture"]', {
       state: 'visible',
       timeout: 20_000,
@@ -220,6 +228,7 @@ test.describe.serial('Settings: profile picture upload tab', () => {
 
   test('switching to the upload tab reveals the dropzone', async ({ page }) => {
     await page.goto('/settings')
+    await openSettingsSection(page, 'profil')
     await page.waitForSelector('[data-testid="settings-profile-picture"]', {
       state: 'visible',
       timeout: 20_000,

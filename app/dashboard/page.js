@@ -28,6 +28,12 @@ import { locationsToLänCodes, doesJobMatchUserLocation } from '@/lib/swedishLoc
 import ProfileAvatar from '@/components/ProfileAvatar'
 import UserMenu from '@/components/UserMenu'
 import TypewriterReveal from '@/components/TypewriterReveal'
+// "Skräddarsytt CV per ansökan" — generation state machine, overlay,
+// preview modal and the non-blocking requirements notice.
+import { useTailoredCv } from '@/hooks/useTailoredCv'
+import TailoredCvOverlay from '@/components/TailoredCvOverlay'
+import TailoredCvModal from '@/components/TailoredCvModal'
+import RequirementNoticeModal from '@/components/RequirementNoticeModal'
 
 // Round-41 / Part 7 (Sub-feature 3 — AF compliance check):
 // AF's standardmål is ~14 ansökningar/månad (≈1 per vecka). The
@@ -331,6 +337,19 @@ function DashboardContent() {
   // filter on this mount. useRef (not useState) — we don't need a re-render
   // when this flips, only when `appFilter` itself changes.
   const autoDefaultApplied = useRef(false)
+
+  // Tailored CV: per-job cache, streamed generation stages, preview and
+  // the "requirements not met" guard. See hooks/useTailoredCv.js.
+  const tailored = useTailoredCv()
+  // The assistant-created application carries the job id slightly
+  // differently from a job card (jobId / externalId / id), so resolve
+  // the tailored doc from whichever id this prep flow has.
+  const prepTailoredJobId = prepJob?.id
+    || prepApplication?.jobId
+    || prepApplication?.externalId
+    || prepApplication?.id
+    || ''
+  const prepTailoredDoc = tailored.docs[String(prepTailoredJobId)] || null
 
   const filteredApps = useMemo(() => {
     const f = FILTERS.find(x => x.key === appFilter)
@@ -962,6 +981,25 @@ function DashboardContent() {
         setPrepProfile(mergeProfileWithUser(profile, user))
         setShowPrep(true)
         await load()
+        // "Skräddarsytt CV per ansökan": the assistant's job card also
+        // gets its own tailored CV, generated once and cached per jobId.
+        // The full-screen overlay renders the real pipeline stages the
+        // stream emits. A missing uploaded CV is NOT an error — the hook
+        // surfaces the upload prompt instead.
+        const app = json.application || {}
+        const tailoredJobId = app.jobId || app.externalId || app.id
+        if (tailoredJobId && (app.title || app.company)) {
+          tailored.generate({
+            id: tailoredJobId,
+            title: app.title,
+            company: app.company,
+            location: app.location,
+            description: app.description,
+            url: app.jobUrl || app.url,
+            source: app.source,
+            externalId: app.externalId,
+          })
+        }
       } else {
         toast.error(json.error || 'Oj, något gick fel')
       }
@@ -1352,6 +1390,10 @@ function DashboardContent() {
     })),
     [monthName, locale, t, apps],
   )
+  // Round-98 — a fresh account has no applications yet, so four zeroed
+  // stat cards communicate nothing. Swap the grid for one friendly empty
+  // state with a single primary action (the assistant run).
+  const hasApplications = (apps || []).length > 0
   const pct = Math.min(100, Math.round((pace.applied / pace.target) * 100))
   const pacePct = Math.min(100, Math.round((pace.paceRequired / pace.target) * 100))
   const cfg = {
@@ -1474,7 +1516,7 @@ function DashboardContent() {
         <nav className="border-b bg-white/90 backdrop-blur-md sticky top-0 z-30">
           <div className="container mx-auto px-4 py-3 flex items-center justify-between">
             <Link href="/" className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-600 to-blue-600 flex items-center justify-center">
+              <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-600 to-indigo-500 flex items-center justify-center">
                 <Plane className="w-4 h-4 text-white -rotate-45" />
               </div>
               <span className="font-semibold">JobbPiloten</span>
@@ -1484,14 +1526,14 @@ function DashboardContent() {
               <Link
                 href="/settings"
                 data-testid="dashboard-open-settings"
-                aria-label="Öppna inställningar"
+                aria-label={t('dashboard.openSettings')}
                 // Round-94 (Task 1C): hover-prefetch — warm the /settings
                 // route while the user's pointer is already over the link
                 // so navigation feels instant (Next prefetches the RSC
                 // payload; no fetch on click).
                 onMouseEnter={() => router.prefetch('/settings')}
                 className="inline-flex items-center justify-center w-9 h-9 rounded-md text-slate-500 hover:text-slate-900 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 transition-colors"
-                title="Inställningar"
+                title={t('settings.pageTitle')}
               >
                 <SettingsIcon2 className="w-4 h-4" />
               </Link>
@@ -1508,7 +1550,12 @@ function DashboardContent() {
         <div className="container mx-auto px-4 py-8 space-y-8">
           {/* Top banner — next cron time. Re-computed each minute so the
               countdown ticks. Replaced via state tick below. */}
-          <NextCronBanner nextUpdate={t('dashboard.nextUpdate')} cronTagline={t('dashboard.cronTagline')} />
+          <NextCronBanner
+            nextUpdate={t('dashboard.nextUpdate')}
+            cronTagline={t('dashboard.cronTagline')}
+            actionLabel={t('dashboard.cronBannerAction')}
+            actionHref="/settings"
+          />
 
           {/* Extension install banner — gates on extension detection so
               we only render the prompt for users who haven't already
@@ -1575,9 +1622,9 @@ function DashboardContent() {
             </div>
           )}
 
-          <div className="rounded-2xl bg-gradient-to-br from-indigo-600 via-indigo-700 to-blue-700 p-8 md:p-12 text-white relative overflow-hidden shadow-sm">
+          <div className="rounded-2xl bg-gradient-to-br from-indigo-600 via-indigo-700 to-indigo-800 p-8 md:p-12 text-white relative overflow-hidden shadow-sm">
             <div className="absolute -right-8 -top-8 w-64 h-64 bg-white/10 rounded-full blur-3xl" />
-            <div className="absolute -left-12 -bottom-12 w-48 h-48 bg-amber-400/10 rounded-full blur-3xl" />
+            <div className="absolute -left-12 -bottom-12 w-48 h-48 bg-indigo-400/20 rounded-full blur-3xl" />
             {/* Round-94: slow desaturated gradient sheen (8s loop) so the
                 hero reads as the dashboard's centerpiece without competing
                 with the CTA. Pure CSS, pointer-events-none. */}
@@ -1586,7 +1633,7 @@ function DashboardContent() {
                 CSS guard in globals.css would also collapse it, but the
                 explicit variant keeps the intent visible at the usage
                 site). */}
-            <div className="absolute inset-0 bg-gradient-to-br from-indigo-400/20 via-transparent to-blue-400/10 animate-hero-sheen motion-reduce:animate-none pointer-events-none" aria-hidden="true" />
+            <div className="absolute inset-0 bg-gradient-to-br from-indigo-400/20 via-transparent to-indigo-300/10 animate-hero-sheen motion-reduce:animate-none pointer-events-none" aria-hidden="true" />
             <div className="relative flex flex-col md:flex-row md:items-center md:justify-between gap-4">
               <div>
                 <div className="text-sm text-indigo-200 mb-1">{t('dashboard.assistantLabel')}</div>
@@ -1673,15 +1720,40 @@ function DashboardContent() {
             </CardContent>
           </Card>
 
-          {/* Animated hero stats. Each card uses a different gradient so the
-              palette reads as "amber + indigo + emerald + blue" (the brand
-              palette used elsewhere in the app). micro-interaction:
-              hover-lift (translateY -2 + stronger shadow). */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" data-testid="hero-stats">
-            {statConfigs.map((s, idx) => (
-              <HeroStatCard key={s.key} s={s} apps={apps} idx={idx} />
-            ))}
-          </div>
+          {/* Animated hero stats. Round-98 — the icon chips are brand-tinted
+              monochrome so the numbers, not four competing hues, carry the
+              eye; the playful colour lives further down in the job cards.
+              micro-interaction: hover-lift (translateY -2 + stronger
+              shadow). Empty accounts get one empty state instead of four
+              zeroed counters. */}
+          {hasApplications ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" data-testid="hero-stats">
+              {statConfigs.map((s, idx) => (
+                <HeroStatCard key={s.key} s={s} apps={apps} idx={idx} />
+              ))}
+            </div>
+          ) : (
+            <div
+              className="rounded-xl border border-slate-200 bg-white p-6 sm:p-8 text-center shadow-card"
+              data-testid="hero-stats-empty"
+            >
+              <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
+                <Rocket className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <h2 className="mt-3 text-base font-semibold text-slate-900">{t('dashboard.emptyStatsTitle')}</h2>
+              <p className="mx-auto mt-1 max-w-md text-sm text-slate-600">{t('dashboard.emptyStatsBody')}</p>
+              <Button
+                onClick={runAssistant}
+                disabled={applying}
+                data-testid="hero-stats-empty-cta"
+                className="mt-4 bg-indigo-600 hover:bg-indigo-700 text-white"
+              >
+                {applying
+                  ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> {t('dashboard.assistantWorking')}</>
+                  : <><Rocket className="w-4 h-4 mr-2" /> {t('dashboard.emptyStatsCta')}</>}
+              </Button>
+            </div>
+          )}
 
           {/* Push notifications card */}
           <Card className="border-0 shadow-sm mb-8">
@@ -1826,7 +1898,7 @@ function DashboardContent() {
                     {connectingExtension ? (
                       <>Ansluter…</>
                     ) : !extensionAlive ? (
-                      <>⚠ Koppla från (Pausad)</>
+                      <>{t('dashboard.disconnectPaused')}</>
                     ) : connectStatus?.ok ? (
                       <>✓ Ansluten — uppdatera igen</>
                     ) : (
@@ -1864,6 +1936,40 @@ function DashboardContent() {
                   <CardDescription>{t('dashboard.jobsDesc')}</CardDescription>
             </CardHeader>
             <CardContent>
+              {/* "Skräddarsytt CV": a missing uploaded CV is a normal state,
+                  not an error. The assistant's tailoring pass requests the
+                  upload through this friendly inline prompt (i18n, both
+                  locales) instead of failing silently. */}
+              {tailored.missingCvJob && (
+                <div
+                  role="status"
+                  data-testid="tailored-cv-no-cv-prompt"
+                  className="mb-4 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 flex items-start gap-3"
+                >
+                  <FileText className="w-5 h-5 text-indigo-600 shrink-0 mt-0.5" aria-hidden="true" />
+                  <div className="flex-1 min-w-0">
+                    <div className="text-sm font-semibold text-slate-900">{t('tailoredCv.noCvTitle')}</div>
+                    <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">{t('tailoredCv.noCvBody')}</p>
+                    <div className="mt-2 flex items-center gap-2">
+                      <Link
+                        href="/settings"
+                        onClick={() => tailored.clearMissingCv()}
+                        data-testid="tailored-cv-no-cv-cta"
+                        className="inline-flex items-center h-8 px-3 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold"
+                      >
+                        {t('tailoredCv.noCvCta')}
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => tailored.clearMissingCv()}
+                        className="text-xs text-slate-500 hover:text-slate-700"
+                      >
+                        {t('tailoredCv.close')}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
               {jobsLoading ? (
                 <div className="space-y-3">
                   {[0,1,2].map(i => (
@@ -2040,7 +2146,7 @@ function DashboardContent() {
                                 <span
                                   data-testid="job-matches-user-location"
                                   className="inline-flex items-center gap-1 px-2 py-0.5 text-xs rounded-md border bg-emerald-50 text-emerald-700 border-emerald-200"
-                                  title="Matchning baserad på din ort-preferens"
+                                  title={t('dashboard.matchOnLocationTitle')}
                                 >
                                   <span aria-hidden="true">✓</span> Matchar din ort
                                 </span>
@@ -2051,13 +2157,38 @@ function DashboardContent() {
                               <Button
                                 size="sm"
                                 disabled={applyingJobId === job.id}
-                                onClick={() => openPrepModal(job)}
+                                onClick={() => {
+                                  // Part 4: the non-blocking "requirements not
+                                  // met" notice runs BEFORE preparing. It only
+                                  // opens for jobs with ≥1 hard requirement and
+                                  // zero matches, is remembered per jobId, and
+                                  // "Ansök ändå" continues straight into the
+                                  // normal prep flow.
+                                  if (!tailored.guardRequirements(job, profile, () => openPrepModal(job))) return
+                                  openPrepModal(job)
+                                }}
                                 className="bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white shadow-sm shadow-amber-500/30 transition-all hover:scale-[1.03] active:scale-[0.97]"
                               >
                                 {applyingJobId === job.id
-                                  ? <><Loader2 className="w-3 h-3 mr-1 animate-spin" /> Förbereder...</>
-                                  : <><Rocket className="w-3 h-3 mr-1" /> Förbered</>}
+                                  ? <><Loader2 className="w-3 h-3 mr-1 animate-spin" /> {t('dashboard.preparing')}</>
+                                  : <><Rocket className="w-3 h-3 mr-1" /> {t('dashboard.prepare')}</>}
                               </Button>
+                              {/* "Skräddarsytt CV" — only rendered once a
+                                  tailored CV exists for this jobId (generated
+                                  by the assistant run or the Regenerera
+                                  action). Opens the preview modal from the
+                                  per-job cache; never regenerates. */}
+                              {tailored.hasTailored(job.id) && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={(e) => { e.stopPropagation(); tailored.openPreview(job) }}
+                                  data-testid="view-tailored-cv"
+                                  className="border-indigo-200 text-indigo-700 hover:bg-indigo-50"
+                                >
+                                  <FileText className="w-3 h-3 mr-1" /> {t('tailoredCv.cardCta')}
+                                </Button>
+                              )}
                               <ArrowUpRight className="w-4 h-4 text-slate-400 group-hover:text-amber-600 md:opacity-0 md:translate-y-1 md:group-hover:opacity-100 md:group-hover:translate-y-0 md:group-focus-within:opacity-100 md:group-focus-within:translate-y-0 transition-all duration-200" aria-hidden="true" />
                             </div>
                             {idx === 0 && (
@@ -2400,7 +2531,7 @@ function DashboardContent() {
             <div>© {new Date().getFullYear()} JobbPiloten</div>
             <nav aria-label="Juridiskt" className="flex items-center gap-4">
               <Link href="/privacy" data-testid="footer-privacy" className="hover:text-slate-900 transition-colors">Integritetspolicy</Link>
-              <Link href="/terms" data-testid="footer-terms" className="hover:text-slate-900 transition-colors">Användarvillkor</Link>
+              <Link href="/terms" data-testid="footer-terms" className="hover:text-slate-900 transition-colors">{t('dashboard.footerTerms')}</Link>
               <a href={`mailto:${SUPPORT_EMAIL}`} className="hover:text-slate-900 transition-colors">Kontakt</a>
             </nav>
           </div>
@@ -2430,10 +2561,10 @@ function DashboardContent() {
                 {/* Job info */}
                 <div className="rounded-lg border border-slate-200 p-4 bg-slate-50">
                   <div className="grid grid-cols-2 gap-2 text-sm">
-                    <div><span className="font-medium">Företag:</span> {prepApplication.company}</div>
+                    <div><span className="font-medium">{t('dashboard.labelCompany')}</span> {prepApplication.company}</div>
                     <div><span className="font-medium">Titel:</span> {prepApplication.title}</div>
                     <div><span className="font-medium">Ort:</span> {prepApplication.location}</div>
-                    <div><span className="font-medium">Källa:</span> {prepApplication.source}</div>
+                    <div><span className="font-medium">{t('dashboard.labelSource')}</span> {prepApplication.source}</div>
                   </div>
                 </div>
 
@@ -2525,8 +2656,21 @@ function DashboardContent() {
 
                 {/* Actions */}
                 <div className="flex flex-col sm:flex-row gap-3 pt-2">
+                  {/* "Skräddarsytt CV" — appears as soon as this job's
+                      tailored CV exists (generated right after the assistant
+                      run, cached per jobId). Opens the preview modal. */}
+                  {prepTailoredDoc && (
+                    <Button
+                      variant="outline"
+                      onClick={() => tailored.openPreview({ id: prepTailoredJobId })}
+                      data-testid="tailored-cv-open-from-prep"
+                      className="flex-1 border-indigo-200 text-indigo-700 hover:bg-indigo-50"
+                    >
+                      <FileText className="w-4 h-4 mr-2" /> {t('tailoredCv.viewTailored')}
+                    </Button>
+                  )}
                   <Button onClick={copyApplication} variant="outline" className="flex-1">
-                    {copied ? <><Check className="w-4 h-4 mr-2 text-emerald-600" /> Kopierad!</> : <><Copy className="w-4 h-4 mr-2" /> Kopiera ansökan</>}
+                    {copied ? <><Check className="w-4 h-4 mr-2 text-emerald-600" /> {t('dashboard.copied')}</> : <><Copy className="w-4 h-4 mr-2" /> {t('dashboard.copyApplication')}</>}
                   </Button>
                   {/* Round-38 / Part 2: "Spara i minnet" button. Promotes
                       the just-generated cover letter into the user's
@@ -2595,6 +2739,15 @@ function DashboardContent() {
                           data-testid="open-application-page"
                           data-url-source={prepAppUrl?.source}
                           title={title}
+                          onClick={() => {
+                            // Part 3: "Gå till ansökningen" on a job WITH a
+                            // generated tailored CV hands the PDF bytes to the
+                            // extension (JOBBPILOTEN_ATTACH_CV → chrome.storage
+                            // → DataTransfer into the posting's file input).
+                            // Fire-and-forget: the content script owns retries,
+                            // the manual-download fallback toast and logging.
+                            if (prepTailoredDoc) tailored.attachToExtension(prepTailoredDoc)
+                          }}
                         >
                           <Icon className="w-4 h-4 mr-2" />
                           {label}
@@ -2645,7 +2798,7 @@ function DashboardContent() {
                     >
                       {markingSent === prepApplication.id
                         ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Sparar...</>
-                        : <><Send className="w-4 h-4 mr-2" /> Markera som ansökt</>}
+                        : <><Send className="w-4 h-4 mr-2" /> {t('dashboard.markApplied')}</>}
                     </Button>
                   )}
                 </div>
@@ -2653,6 +2806,23 @@ function DashboardContent() {
             )}
           </DialogContent>
         </Dialog>
+
+        {/* "Skräddarsytt CV" — generation overlay (real pipeline stages,
+            non-blocking backdrop), per-job preview modal, and the
+            once-per-job requirements notice. */}
+        <TailoredCvOverlay overlay={tailored.overlay} onClose={tailored.closeOverlay} />
+        <TailoredCvModal
+          doc={tailored.preview}
+          profileName={profile?.fullName || user?.fullName || ''}
+          onClose={tailored.closePreview}
+          onRegenerate={(doc) => { tailored.regenerate(doc) }}
+          regenerating={tailored.overlay?.open}
+        />
+        <RequirementNoticeModal
+          notice={tailored.requirementNotice}
+          onApplyAnyway={tailored.applyAnyway}
+          onDismiss={() => tailored.dismissRequirementNotice(tailored.requirementNotice?.job?.id)}
+        />
 
         {/* View Cover Letter Dialog */}
         <Dialog open={!!showLetter} onOpenChange={(o) => !o && setShowLetter(null)}>
@@ -2693,8 +2863,8 @@ const HERO_STATS = [
     timestampKey: 'savedAt',
     showTrend: true,
     Icon: Star,
-    gradient: 'from-amber-500/10 via-amber-500/5 to-orange-500/10',
-    iconWrap: 'bg-slate-100 text-slate-700',
+    gradient: 'from-indigo-500/[0.07] via-indigo-500/[0.03] to-indigo-500/[0.06]',
+    iconWrap: 'bg-indigo-50 text-indigo-600',
   },
   {
     key: 'this-month',
@@ -2704,8 +2874,8 @@ const HERO_STATS = [
     timestampKey: 'appliedAt',
     showTrend: true,
     Icon: Send,
-    gradient: 'from-indigo-500/10 via-indigo-500/5 to-blue-500/10',
-    iconWrap: 'bg-indigo-100 text-indigo-700',
+    gradient: 'from-indigo-500/[0.07] via-indigo-500/[0.03] to-indigo-500/[0.06]',
+    iconWrap: 'bg-indigo-50 text-indigo-600',
   },
   {
     key: 'total',
@@ -2714,8 +2884,8 @@ const HERO_STATS = [
     hintKey: 'dashboard.statTotalHint',
     showTrend: false,
     Icon: Briefcase,
-    gradient: 'from-blue-500/10 via-blue-500/5 to-cyan-500/10',
-    iconWrap: 'bg-blue-100 text-blue-700',
+    gradient: 'from-indigo-500/[0.07] via-indigo-500/[0.03] to-indigo-500/[0.06]',
+    iconWrap: 'bg-indigo-50 text-indigo-600',
   },
   {
     key: 'confirmed',
@@ -2725,8 +2895,8 @@ const HERO_STATS = [
     timestampKey: 'appliedAt',
     showTrend: true,
     Icon: Check,
-    gradient: 'from-emerald-500/10 via-emerald-500/5 to-teal-500/10',
-    iconWrap: 'bg-emerald-100 text-emerald-700',
+    gradient: 'from-indigo-500/[0.07] via-indigo-500/[0.03] to-indigo-500/[0.06]',
+    iconWrap: 'bg-indigo-50 text-indigo-600',
   },
 ]
 

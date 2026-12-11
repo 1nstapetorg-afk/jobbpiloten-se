@@ -28,7 +28,11 @@ test.describe('Dashboard nav: gear icon', () => {
       timeout: 20_000,
     })
     await page.locator('[data-testid="dashboard-open-settings"]').click()
-    await page.waitForURL('**/settings', { timeout: 15_000 })
+    // 30 s, not 15 s: this is the first load of /settings against a fresh
+    // `yarn dev` server, so Next compiles the route on demand and
+    // `waitForURL` (waitUntil: 'load') blocks until that finishes. The
+    // URL contract asserted below is unchanged.
+    await page.waitForURL('**/settings', { timeout: 30_000 })
     expect(page.url()).toMatch(/\/settings$/)
   })
 

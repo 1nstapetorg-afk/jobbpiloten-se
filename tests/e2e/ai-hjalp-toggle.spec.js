@@ -1,4 +1,5 @@
 import { test, expect } from './_fixtures/auth'
+import { openSettingsSection } from './_helpers/settingsSections'
 
 /**
  * E2E spec for the "AI-hjälp i ansökningsformulär" toggle on
@@ -25,6 +26,7 @@ import { test, expect } from './_fixtures/auth'
 test.describe('Settings: AI-hjälp toggle', () => {
   test('renders in its current state on /settings', async ({ page }) => {
     await page.goto('/settings')
+    await openSettingsSection(page, 'ai')
     // The AI card hydrates AFTER /api/ai-usage returns — wait for
     // either the toggle or its loading skeleton.
     await page.waitForSelector('[data-testid="settings-ai-toggle"], [data-testid="settings-ai-usage-loading"]', {
@@ -52,6 +54,7 @@ test.describe('Settings: AI-hjälp toggle', () => {
     expect(onRes.status()).toBe(200)
 
     await page.goto('/settings')
+    await openSettingsSection(page, 'ai')
     await page.waitForSelector('[data-testid="settings-ai-toggle"]', { state: 'visible', timeout: 20_000 })
     await expect(page.locator('[data-testid="settings-ai-toggle"]')).toBeChecked()
 
@@ -65,6 +68,7 @@ test.describe('Settings: AI-hjälp toggle', () => {
 
     // Reload — the toggle should be in the OFF state.
     await page.reload()
+    await openSettingsSection(page, 'ai')
     await page.waitForSelector('[data-testid="settings-ai-toggle"]', { state: 'visible', timeout: 20_000 })
     await expect(page.locator('[data-testid="settings-ai-toggle"]')).not.toBeChecked()
   })

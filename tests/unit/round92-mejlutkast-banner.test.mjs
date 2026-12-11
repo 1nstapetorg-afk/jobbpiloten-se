@@ -171,9 +171,14 @@ test('Round-92 BUG 2: badge-activation toast also uses the dynamic dashboard ori
 })
 
 test('Round-92 BUG 2: showToast renders a dismiss × button', () => {
-  const start = CONTENT_JS.indexOf('function showToast(text) {')
+  // Signature-agnostic extraction (Round-99 added the optional
+  // `action` argument for the tailored-CV download fallback). The
+  // 0-indent closing brace bounds the body, so the assertions below
+  // still read THIS function and not the next one.
+  const start = CONTENT_JS.indexOf('function showToast(')
   assert.ok(start > -1, 'showToast must exist')
-  const body = CONTENT_JS.slice(start, start + 2600)
+  const closeIdx = CONTENT_JS.indexOf('\n}', start)
+  const body = CONTENT_JS.slice(start, closeIdx === -1 ? start + 4000 : closeIdx)
   assert.ok(
     body.includes("closeBtn.setAttribute('aria-label', 'Stäng')"),
     'showToast must render an accessible dismiss button',

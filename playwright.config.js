@@ -1,5 +1,17 @@
 import { defineConfig, devices } from '@playwright/test'
 
+// The harness addresses the server as 127.0.0.1, NOT localhost. `next dev`
+// binds 0.0.0.0 (IPv4-only), while Node 17+ resolves `localhost` in the OS's
+// "verbatim" order — ::1 first on hosts whose /etc/hosts lists the IPv6
+// loopback first. Playwright's apiRequestContext does not fall back to the
+// IPv4 answer (and ignores dns.setDefaultResultOrder), so every call to
+// http://localhost:3000 failed with `connect ECONNREFUSED ::1:3000`. The
+// auth fixture's seedDemoUser then degraded to "continuing without seeded
+// profile", which surfaced as dozens of unrelated-looking spec failures.
+// Using the literal IPv4 address removes hostname resolution from the path
+// entirely. The fixture derives its cookie URL from `baseURL`, so switching
+// hosts stays in sync automatically.
+
 // Round-27.1b: PORT-aware derivation. Default 3000 to match pre-Round-27
 // behaviour. Set `PORT=3001 yarn test:e2e` to run a webServer on a
 // different port (useful when port 3000 is occupied by another process
@@ -24,7 +36,18 @@ const PORT = process.env.PORT || '3000'
 // object literal so the JS parser is happy. NaN-safe semantics
 // preserved identically to Round-30 / Round-30.1.
 const w = Number(process.env.PLAYWRIGHT_WORKERS)
-const workers = Number.isInteger(w) && w >= 1 ? w : 2
+
+// Round-99: DETERMINISTIC LOCAL RUNS. CI keeps its established 2-worker
+// semantics (unchanged), but a local `yarn test:e2e` now defaults to a
+// single worker. The tailored-CV specs are observable-state assertions
+// (auto-closing overlay, stacked prep + preview dialogs): under 2 local
+// workers the Next dev server compile path starves the renderer and the
+// assertions race the animation frames. One worker removes that
+// starvation without touching any assertion. An explicit
+// `PLAYWRIGHT_WORKERS=N` still wins everywhere, and CI always gets 2 so
+// its throughput/parallel-safety coverage is not reduced.
+const isCi = Boolean(process.env.CI)
+const workers = Number.isInteger(w) && w >= 1 ? w : isCi ? 2 : 1
 
 /**
  * Playwright config for /settings + dashboard navigation E2E.
@@ -100,15 +123,29 @@ export default defineConfig({
   // object literal (Round-31.2 hotfix — JS SyntaxError otherwise).
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: {
-    baseURL: process.env.PLAYWRIGHT_BASE_URL || `http://localhost:${PORT}`,
+    baseURL: process.env.PLAYWRIGHT_BASE_URL || `http://127.0.0.1:${PORT}`,
     // i18n pin: the specs assert the SWEDISH UI (sv is the product's
     // default locale). Without this, Playwright's default en-US
     // Accept-Language makes the server SSR English and every
     // Swedish-text assertion fails. sv-SE fixes the locale under test.
     locale: 'sv-SE',
+    // Container/Docker default /dev/shm is 64 MB. Chromium's renderer
+    // allocates its shared-memory buffers there and the page SIGSEGVs
+    // ("page.goto: Page crashed") once a heavy route such as /dashboard
+    // pushes past it — GitHub Actions ubuntu runners have the same 64 MB
+    // default. `--disable-dev-shm-usage` moves those buffers to /tmp and
+    // is the documented mitigation; without it the suite is flaky in any
+    // container, regardless of the app code under test.
+    launchOptions: { args: ['--disable-dev-shm-usage'] },
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
-    video: 'retain-on-failure',
+    // Video is a debugging aid, not an assertion. The ffmpeg capture path is
+    // the heaviest consumer in the browser process and it SIGSEGVs the
+    // renderer on /dashboard in memory-constrained containers (2 cores,
+    // ~8 GB, 64 MB /dev/shm). Default stays retain-on-failure so CI keeps
+    // its failure videos; set `PLAYWRIGHT_VIDEO=off` to run a suite without
+    // capture on such boxes.
+    video: process.env.PLAYWRIGHT_VIDEO === 'off' ? 'off' : 'retain-on-failure',
     // The demo-mode cookie is set per-test via context.addCookies() — no
     // global storageState needed.
   },
@@ -139,7 +176,7 @@ export default defineConfig({
     // `PORT=3001 yarn ...` is treated as a literal command name,
     // not a prefix).
     command: 'yarn dev',
-    url: `http://localhost:${PORT}`,
+    url: `http://127.0.0.1:${PORT}`,
     reuseExistingServer: true,
     timeout: 120_000,
     stdout: 'ignore',

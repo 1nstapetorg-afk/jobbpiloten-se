@@ -1,4 +1,5 @@
 import { test, expect } from './_fixtures/auth'
+import { openSettingsSection } from './_helpers/settingsSections'
 import { PDFDocument, StandardFonts } from 'pdf-lib'
 
 /**
@@ -63,6 +64,7 @@ test.describe.serial('Settings: CV upload', () => {
 
   test('dropzone is visible when no CV is uploaded', async ({ page }) => {
     await page.goto('/settings')
+    await openSettingsSection(page, 'career')
     await page.waitForSelector('[data-testid="settings-cv-dropzone"]', {
       state: 'visible',
       timeout: 20_000,
@@ -74,6 +76,7 @@ test.describe.serial('Settings: CV upload', () => {
 
   test('uploading a text PDF parses server-side, shows the file card and the success line', async ({ page }) => {
     await page.goto('/settings')
+    await openSettingsSection(page, 'career')
     await page.waitForSelector('[data-testid="settings-cv-dropzone"]', {
       state: 'visible',
       timeout: 20_000,
@@ -114,6 +117,7 @@ test.describe.serial('Settings: CV upload', () => {
     // eller tom") — the UI shows the red settings-cv-error alert, and
     // NO file card / empty-hint banner / success line renders.
     await page.goto('/settings')
+    await openSettingsSection(page, 'career')
     await page.waitForSelector('[data-testid="settings-cv-dropzone"]', {
       state: 'visible',
       timeout: 20_000,
@@ -134,6 +138,7 @@ test.describe.serial('Settings: CV upload', () => {
 
   test('invalid extension shows the in-section alert and keeps the dropzone', async ({ page }) => {
     await page.goto('/settings')
+    await openSettingsSection(page, 'career')
     await page.waitForSelector('[data-testid="settings-cv-dropzone"]', {
       state: 'visible',
       timeout: 20_000,
@@ -159,6 +164,7 @@ test.describe.serial('Settings: CV upload', () => {
 
   test('remove button clears the file and returns to the dropzone', async ({ page }) => {
     await page.goto('/settings')
+    await openSettingsSection(page, 'career')
     await page.waitForSelector('[data-testid="settings-cv-dropzone"]', {
       state: 'visible',
       timeout: 20_000,
