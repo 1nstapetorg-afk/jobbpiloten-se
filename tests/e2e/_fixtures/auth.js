@@ -1,6 +1,19 @@
 import { test as base } from '@playwright/test'
 import { seedDemoUser } from '../_helpers/seedDemoUser'
 
+// Round-100 — console-error gate allowlist. Entries are exact substrings
+// of the console message text. Empty at introduction: any console.error
+// in a test fails it until root-caused or explicitly justified here.
+// Each entry MUST carry a comment naming why the noise is benign and
+// why it cannot occur in production or mask a real product error.
+const CONSOLE_ERROR_ALLOWLIST = [
+  // (empty at introduction — add with justification only)
+]
+
+function isAllowlistedConsoleError(text) {
+  return CONSOLE_ERROR_ALLOWLIST.some((entry) => text.includes(entry))
+}
+
 /**
  * Demo-mode auth fixture.
  *
@@ -219,7 +232,43 @@ export const test = base.extend({
     // for whichever test just seeded.
     await seedDemoUser(context)
 
+    // Round-100 — console-error gate. Attach listeners to every page
+    // in this (per-test) context BEFORE yielding to the test body, so
+    // any console message at error level — and any uncaught pageerror,
+    // which by definition is also a product bug — is recorded and
+    // asserted empty after the test. `context.on('page')` covers pages
+    // the test fixture creates after this point; the pages() sweep
+    // covers any page that already exists. The context is per-test
+    // (Playwright default), so the bag never leaks across tests.
+    const consoleBag = { errors: [] }
+    const attachConsoleGate = (page) => {
+      page.on('console', (msg) => {
+        if (msg.type() !== 'error') return
+        const text = msg.text()
+        if (isAllowlistedConsoleError(text)) return
+        consoleBag.errors.push(`console.error: ${text}`)
+      })
+      page.on('pageerror', (err) => {
+        const text = err && err.message ? err.message : String(err)
+        if (isAllowlistedConsoleError(text)) return
+        consoleBag.errors.push(`pageerror: ${text}`)
+      })
+    }
+    context.on('page', attachConsoleGate)
+    for (const existing of context.pages()) attachConsoleGate(existing)
+
     await use(context)
+
+    // Round-100 — console-error gate assertion. Runs after the test
+    // body, before Playwright tears the context down. A non-empty bag
+    // fails the test with every offending message listed; root-cause
+    // the product/test code rather than widening the allowlist.
+    if (consoleBag.errors.length > 0) {
+      throw new Error(
+        'console-error gate: expected zero page console errors\n' +
+          consoleBag.errors.map((e, i) => `  ${i + 1}. ${e}`).join('\n')
+      )
+    }
   },
 })
 
