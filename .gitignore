@@ -3,6 +3,7 @@ node_modules/
 .next/
 out/
 *.lock
+!yarn.lock
 extension/build/
 extension/__lint_await_async_negative_test__.js
 dev-*.log
