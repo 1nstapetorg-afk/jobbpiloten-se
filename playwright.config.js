@@ -55,7 +55,15 @@ const workers = Number.isInteger(w) && w >= 1 ? w : isCi ? 2 : 1
 // When running locally with `yarn dev` already running, set
 // PLAYWRIGHT_REUSE_EXISTING_SERVER=true to reuse it. This makes server
 // ownership explicit and portable across CI and local development.
-const reuseExistingServer = process.env.PLAYWRIGHT_REUSE_EXISTING_SERVER
+// Round-101: reuseExistingServer is now environment-driven.
+// When CI starts its own dev server (via webServer.command), the workflow
+// sets PLAYWRIGHT_REUSE_EXISTING_SERVER=false so Playwright starts a fresh one.
+// When running locally with `yarn dev` already running, set
+// PLAYWRIGHT_REUSE_EXISTING_SERVER=true to reuse it. This makes server
+// ownership explicit and portable across CI and local development.
+// The value is parsed as a boolean: only the literal string "true" enables reuse.
+// Default when unset is false (CI mode: Playwright starts its own dev server).
+const reuseExistingServer = process.env.PLAYWRIGHT_REUSE_EXISTING_SERVER === 'true'
 
 /** Playwright config for /settings + dashboard navigation E2E.
  *
