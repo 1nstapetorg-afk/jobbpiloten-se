@@ -176,7 +176,7 @@ jobs:
           # Server ownership: reuse the externally managed dev server started in the previous step.
           # PLAYWRIGHT_REUSE_EXISTING_SERVER=true tells Playwright to use the already-running
           # server from the "Start dev server for e2e" step instead of spawning its own.
-          PLAYWRIGHT_REUSE_EXISTING_SERVER=true
+          export PLAYWRIGHT_REUSE_EXISTING_SERVER=true
 
           PLAYWRIGHT_WORKERS=1 npx playwright test
           E2E_EXIT_CODE=$?
