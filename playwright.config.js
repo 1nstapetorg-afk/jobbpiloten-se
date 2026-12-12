@@ -196,13 +196,4 @@ export default defineConfig({
   },
 })
 
-// ROUND-99.1: DIAGNOSTIC LOGGING - log config, env var, parsed value, and resolved config at startup
-console.log("=== Playwright Config Diagnostic ===");
-console.log("Config filename: playwright.config.js");
-console.log("PLAYWRIGHT_REUSE_EXISTING_SERVER:", JSON.stringify(process.env.PLAYWRIGHT_REUSE_EXISTING_SERVER));
-const parsedReuse = process.env.PLAYWRIGHT_REUSE_EXISTING_SERVER === "true";
-console.log("Parsed reuseExistingServer:", parsedReuse);
-console.log("Resolved webServer.url: http://127.0.0.1:" + PORT);
-console.log("webServer.reuseExistingServer:", reuseExistingServer);
-console.log("Playwright version:", require("@playwright/test/package.json").version);
-console.log("=== End Diagnostics ===");
+
