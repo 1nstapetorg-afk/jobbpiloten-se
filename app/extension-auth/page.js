@@ -44,7 +44,7 @@ import { isClerkConfiguredClient as isClerkConfigured } from '@/lib/clerk-config
 // the demoUserId cookie (server-side getDemoUserId); signInDemo must
 // set it directly because DemoAuthProvider's cookie re-bootstrap only
 // runs when Clerk keys are ABSENT (see app/providers.js).
-import { setDemoSessionCookie } from '@/lib/auth-cookie'
+import { setDemoSessionCookie, getDemoSessionCookieUserId } from '@/lib/auth-cookie'
 
 // 2026-07-12 — Lazy-load Clerk's SignIn. The /extension-auth page is
 // a small popup window; we only want the (large, JS-heavy) Clerk
@@ -68,14 +68,40 @@ const PHASE = {
   ERROR: 'error',             // mint or delivery failed
 }
 
+// The fixed demo identity is the FALLBACK only (see signInDemo).
+const FALLBACK_DEMO_USER_ID = 'demo-user-001'
+
+/**
+ * Resolve the demo identity the sign-in button should keep. An
+ * existing localStorage.demoUser id wins, then the demoUserId
+ * cookie (the server-side identity), then the fixed fallback for
+ * a visitor who has no identity yet.
+ */
+function existingDemoUserId() {
+  try {
+    const raw = localStorage.getItem('demoUser')
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      if (parsed && typeof parsed.id === 'string' && parsed.id) return parsed.id
+    }
+  } catch (_) {
+    // Bad JSON or blocked localStorage — fall through to the cookie.
+  }
+  return getDemoSessionCookieUserId()
+}
+
 async function signInDemo() {
   // Soft-launch / dev path — sets the demo auth context that
   // app/providers.js's DemoAuthProvider reads on mount. The
   // existing flag at /sign-in does the same; we mirror it here so
   // the popup flow doesn't need a navigation round-trip.
   try {
+    // Reuse an existing demo identity. Overwriting it with the fixed
+    // fallback id left the server looking up a profile under a
+    // different clerkId than the one that already exists.
+    const demoUserId = existingDemoUserId() || FALLBACK_DEMO_USER_ID
     const demoUser = {
-      id: 'demo-user-001',
+      id: demoUserId,
       firstName: 'Demo',
       lastName: 'Användare',
       fullName: 'Demo Användare',

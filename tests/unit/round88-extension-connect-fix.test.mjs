@@ -76,12 +76,28 @@ test('Round-88: Clerk-mode branch renders the demo button when showDemo', () => 
 
 test('Round-88: signInDemo sets the demoUserId cookie via setDemoSessionCookie', () => {
   assert.ok(
-    EXT_AUTH.includes("import { setDemoSessionCookie } from '@/lib/auth-cookie'"),
+    EXT_AUTH.includes("from '@/lib/auth-cookie'") &&
+      EXT_AUTH.includes('setDemoSessionCookie'),
     'extension-auth must import the shared cookie helper (single source of truth for TTL/SameSite)',
   )
   assert.ok(
     EXT_AUTH.includes('setDemoSessionCookie(demoUser.id)'),
     'signInDemo must write the demo cookie so POST /api/extension/token can authenticate server-side',
+  )
+})
+
+test('Round-88: signInDemo keeps an existing demo identity instead of the fixed fallback', () => {
+  // Regression guard: the demo button must NOT overwrite a demo
+  // identity that already exists (localStorage.demoUser id, then
+  // the demoUserId cookie). The fixed `demo-user-001` stays as the
+  // fallback for a visitor with no identity at all.
+  assert.ok(
+    EXT_AUTH.includes('existingDemoUserId() || FALLBACK_DEMO_USER_ID'),
+    'signInDemo must resolve the existing demo id before falling back to the fixed id',
+  )
+  assert.ok(
+    EXT_AUTH.includes("const FALLBACK_DEMO_USER_ID = 'demo-user-001'"),
+    'the fixed demo id must remain as the no-identity fallback',
   )
 })
 
