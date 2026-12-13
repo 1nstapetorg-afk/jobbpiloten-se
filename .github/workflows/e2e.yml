@@ -69,8 +69,12 @@ env:
 
 jobs:
   e2e:
-    name: Playwright e2e
+    name: Playwright e2e (shard ${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     # Service containers run alongside the job. Mongo 7 matches
     # the production major; the official image runs on every
     # runner size.
@@ -178,7 +182,7 @@ jobs:
           # server from the "Start dev server for e2e" step instead of spawning its own.
           export PLAYWRIGHT_REUSE_EXISTING_SERVER=true
 
-          PLAYWRIGHT_WORKERS=1 npx playwright test
+          PLAYWRIGHT_WORKERS=1 npx playwright test --shard=${{ matrix.shard }}/2
           E2E_EXIT_CODE=$?
           echo "Playwright e2e exit code: $E2E_EXIT_CODE"
 
@@ -207,7 +211,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-artifacts
+          name: playwright-artifacts-shard-${{ matrix.shard }}
           path: |
             test-results/
             playwright-report/
@@ -218,7 +222,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: dev-server-log
+          name: dev-server-log-shard-${{ matrix.shard }}
           path: /tmp/dev-server.log
           retention-days: 7
           if-no-files-found: ignore
@@ -227,7 +231,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: dev-server-pid
+          name: dev-server-pid-shard-${{ matrix.shard }}
           path: /tmp/dev-server-pid.txt
           retention-days: 7
           if-no-files-found: ignore
