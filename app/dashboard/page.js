@@ -356,6 +356,17 @@ function DashboardContent() {
     return f ? apps.filter(f.match) : apps
   }, [apps, appFilter])
 
+  // Stable React list key for an application card. AF rows carry `id`.
+  // Email-prepared rows (app/api/applications/email/route.js) have no
+  // `id`, and GET /api/applications strips Mongo `_id`, so use the
+  // stored timestamps + subject instead — they are stable per document
+  // and never the array index.
+  const applicationListKey = (app) => {
+    if (app?.id) return String(app.id)
+    const created = app?.createdAt || app?.preparedAt || ''
+    return `email:${app?.clerkId || 'user'}:${created}:${app?.subject || ''}`
+  }
+
   // Round-33.3 review-fix: removed the derived `savedCount` and
   // `confirmedCount` useMemos. After the headline-vs-trend metric fix
   // these values are no longer consumed (the headline for both
@@ -2427,7 +2438,7 @@ function DashboardContent() {
                 >
                   {filteredApps.map(app => (
                     <motion.div
-                      key={app.id}
+                      key={applicationListKey(app)}
                       variants={{
                         hidden: { opacity: 0, y: 8 },
                         show: { opacity: 1, y: 0, transition: { duration: 0.35, ease: [0.16, 1, 0.3, 1] } },
@@ -2488,7 +2499,7 @@ function DashboardContent() {
                 <div className="md:hidden space-y-2" data-testid="applications-list-mobile">
                   {filteredApps.map(app => (
                     <div
-                      key={app.id}
+                      key={applicationListKey(app)}
                       className="flex items-start gap-3 p-3 rounded-lg border border-slate-100 bg-white hover:bg-slate-50 transition-colors"
                     >
                       <CompanyLogo company={app.company} size="sm" />
