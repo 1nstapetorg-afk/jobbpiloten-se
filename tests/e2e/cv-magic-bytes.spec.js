@@ -137,7 +137,11 @@ test.describe.serial('Settings: CV magic-bytes validation', () => {
     await expect(page.locator('[data-testid="settings-cv-filecard"]')).toHaveCount(0)
   })
 
-  test('.doc file renamed to .docx: 400 with the SPECIFIC 2026-07-10 Swedish message', async ({ page }) => {
+  test('.doc file renamed to .docx: 400 with the SPECIFIC 2026-07-10 Swedish message', async ({ page, context }) => {
+    // The 400 is provoked on purpose and asserted below (the error
+    // alert only renders when the route answers !res.ok, with the two
+    // locked Swedish phrases). Declare exactly that response.
+    expectHttpError(context, { url: '/api/upload-cv', status: 400 })
     // Issue 5 (2026-07-10) added a SPECIALISED error message for
     // the most common upload pitfall: a classic .doc (OLE2
     // compound document) renamed to .docx by the user. The
@@ -187,7 +191,11 @@ test.describe.serial('Settings: CV magic-bytes validation', () => {
     await expect(page.locator('[data-testid="settings-cv-filecard"]')).toHaveCount(0)
   })
 
-  test('tiny empty PDF: 400 TINY_PDF with a clear Swedish error (Round-58 heuristic)', async ({ page }) => {
+  test('tiny empty PDF: 400 TINY_PDF with a clear Swedish error (Round-58 heuristic)', async ({ page, context }) => {
+    // The 400 + TINY_PDF is provoked on purpose and asserted below
+    // ("för liten eller tom" alert, no file card). Declare exactly
+    // that response.
+    expectHttpError(context, { url: '/api/upload-cv', status: 400 })
     await page.goto('/settings')
     await openSettingsSection(page, 'career')
     await page.waitForSelector('[data-testid="settings-cv-dropzone"]', { timeout: 20_000 })

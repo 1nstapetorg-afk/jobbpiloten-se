@@ -178,7 +178,11 @@ test.describe.serial('All-issues smoke spec', () => {
     await expect(page.locator('[data-testid="settings-cv-error"]')).toContainText('inte en giltig PDF')
   })
 
-  test('tiny empty PDF: 400 TINY_PDF (Round-58 heuristic supersedes the old empty-hint 200 contract)', async ({ page }) => {
+  test('tiny empty PDF: 400 TINY_PDF (Round-58 heuristic supersedes the old empty-hint 200 contract)', async ({ page, context }) => {
+    // The 400 + TINY_PDF is provoked on purpose and asserted below
+    // ("för liten eller tom" alert, no file card, no empty-hint).
+    // Declare exactly that response.
+    expectHttpError(context, { url: '/api/upload-cv', status: 400 })
     // Round-84 fix: this test's original contract ("empty page → 200 +
     // cvText='' + empty-hint banner") predates the Round-58 / Bug 3
     // TINY_PDF heuristic. A sub-8KB PDF with < MIN_VALID_CV_TEXT_CHARS
