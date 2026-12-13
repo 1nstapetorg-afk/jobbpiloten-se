@@ -1,4 +1,4 @@
-import { test, expect } from './_fixtures/auth'
+import { test, expect, expectHttpError } from './_fixtures/auth'
 import { openSettingsSection } from './_helpers/settingsSections'
 import { PDFDocument, StandardFonts } from 'pdf-lib'
 
@@ -161,7 +161,10 @@ test.describe.serial('All-issues smoke spec', () => {
     await expect(page.locator('[data-testid="settings-cv-success"]')).toContainText('tecken hittades')
   })
 
-  test('wrong magic bytes: server categorises with specific Swedish 400', async ({ page }) => {
+  test('wrong magic bytes: server categorises with specific Swedish 400', async ({ page, context }) => {
+    // The 400 is provoked on purpose and asserted below (error alert
+    // + "inte en giltig PDF"). Declare that exact response only.
+    expectHttpError(context, { url: '/api/upload-cv', status: 400 })
     await page.goto('/settings')
     await openSettingsSection(page, 'career')
     await page.waitForSelector('[data-testid="settings-cv-dropzone"]', { timeout: 20_000 })

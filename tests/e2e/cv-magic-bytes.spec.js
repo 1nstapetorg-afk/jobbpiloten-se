@@ -1,4 +1,4 @@
-import { test, expect } from './_fixtures/auth'
+import { test, expect, expectHttpError } from './_fixtures/auth'
 import { openSettingsSection } from './_helpers/settingsSections'
 import { PDFDocument, StandardFonts } from 'pdf-lib'
 import { Document, Packer, Paragraph } from 'docx'
@@ -109,7 +109,11 @@ test.describe.serial('Settings: CV magic-bytes validation', () => {
     await expect(page.locator('[data-testid="settings-cv-success"]')).toContainText('tecken hittades')
   })
 
-  test('invalid magic bytes (text file with .pdf extension): 400 with SPECIFIC Swedish error', async ({ page }) => {
+  test('invalid magic bytes (text file with .pdf extension): 400 with SPECIFIC Swedish error', async ({ page, context }) => {
+    // This test provokes and asserts the 400 itself (error alert +
+    // Swedish wording below). Declare exactly that response so the
+    // browser's resource-load console message for it is expected.
+    expectHttpError(context, { url: '/api/upload-cv', status: 400 })
     await page.goto('/settings')
     await openSettingsSection(page, 'career')
     await page.waitForSelector('[data-testid="settings-cv-dropzone"]', { timeout: 20_000 })

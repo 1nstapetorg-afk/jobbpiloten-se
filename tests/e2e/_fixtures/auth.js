@@ -14,6 +14,77 @@ function isAllowlistedConsoleError(text) {
   return CONSOLE_ERROR_ALLOWLIST.some((entry) => text.includes(entry))
 }
 
+// Round-102 — expected negative-path HTTP responses.
+//
+// Some tests deliberately provoke an HTTP 400/404 and assert both the
+// status and the user-facing result. The browser itself then logs
+// "Failed to load resource: the server responded with a status of N",
+// which the console gate would report as an application error. A test
+// declares that ONE expected response here. Nothing else changes:
+//   • only the browser resource-load message is excused — never an
+//     application console.error, never a pageerror;
+//   • the URL path and the exact status must both match the
+//     declaration, so an unexpected 404/400 (any other status on the
+//     same path, or the same status on another path) stays fatal;
+//   • connection failures (net::ERR_*) carry no status and are never
+//     excused;
+//   • the registry is per test (keyed by the per-test context).
+// CONSOLE_ERROR_ALLOWLIST is NOT touched by this mechanism.
+const expectedHttpErrors = new WeakMap() // context -> [{ pathname, search, status }]
+const RESOURCE_ERROR_TEXT = /^Failed to load resource: the server responded with a status of (\d{3})\b/
+
+function splitUrl(value) {
+  try {
+    const parsed = new URL(value, 'http://placeholder.invalid')
+    return { pathname: parsed.pathname, search: parsed.search }
+  } catch (_) {
+    return { pathname: String(value), search: '' }
+  }
+}
+
+/**
+ * Declare one HTTP error response that this test provokes on purpose.
+ *
+ *   expectHttpError(context, { url: '/api/upload-cv', status: 400 })
+ *
+ * The test must still assert the HTTP result and the UI behaviour
+ * itself. Call it before (or after) the request; the gate runs at the
+ * end of the test.
+ */
+export function expectHttpError(context, { url, status } = {}) {
+  if (!context) {
+    throw new Error('expectHttpError() needs the per-test `context` fixture')
+  }
+  if (typeof url !== 'string' || !url.startsWith('/')) {
+    throw new Error("expectHttpError(): `url` must be a path starting with '/'")
+  }
+  if (!Number.isInteger(status) || status < 400 || status > 599) {
+    throw new Error('expectHttpError(): `status` must be an HTTP error status (400-599)')
+  }
+  const list = expectedHttpErrors.get(context) || []
+  const { pathname, search } = splitUrl(url)
+  list.push({ pathname, search, status })
+  expectedHttpErrors.set(context, list)
+}
+
+function isExpectedHttpError(context, entry) {
+  if (entry.kind !== 'console.error') return false
+  const match = RESOURCE_ERROR_TEXT.exec(entry.text)
+  if (!match) return false
+  const status = Number(match[1])
+  if (!entry.url) return false
+  const actual = splitUrl(entry.url)
+  const declared = expectedHttpErrors.get(context) || []
+  return declared.some((expected) => {
+    if (expected.status !== status) return false
+    if (expected.pathname !== actual.pathname) return false
+    // A declaration without a query string pins the path only;
+    // requests that carry run-unique query values (e.g. a generated
+    // ?jobId=) can then still be declared exactly.
+    return expected.search ? expected.search === actual.search : true
+  })
+}
+
 /**
  * Demo-mode auth fixture.
  *
@@ -246,12 +317,16 @@ export const test = base.extend({
         if (msg.type() !== 'error') return
         const text = msg.text()
         if (isAllowlistedConsoleError(text)) return
-        consoleBag.errors.push(`console.error: ${text}`)
+        consoleBag.errors.push({
+          kind: 'console.error',
+          text,
+          url: msg.location()?.url || '',
+        })
       })
       page.on('pageerror', (err) => {
         const text = err && err.message ? err.message : String(err)
         if (isAllowlistedConsoleError(text)) return
-        consoleBag.errors.push(`pageerror: ${text}`)
+        consoleBag.errors.push({ kind: 'pageerror', text, url: '' })
       })
     }
     context.on('page', attachConsoleGate)
@@ -263,10 +338,13 @@ export const test = base.extend({
     // body, before Playwright tears the context down. A non-empty bag
     // fails the test with every offending message listed; root-cause
     // the product/test code rather than widening the allowlist.
-    if (consoleBag.errors.length > 0) {
+    const unexpected = consoleBag.errors.filter(
+      (entry) => !isExpectedHttpError(context, entry),
+    )
+    if (unexpected.length > 0) {
       throw new Error(
         'console-error gate: expected zero page console errors\n' +
-          consoleBag.errors.map((e, i) => `  ${i + 1}. ${e}`).join('\n')
+          unexpected.map((e, i) => `  ${i + 1}. ${e.kind}: ${e.text}`).join('\n')
       )
     }
   },
