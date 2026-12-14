@@ -31,6 +31,7 @@ import { tailorCv } from '@/lib/tailored-cv'
 import { evaluateRequirementMatch } from '@/lib/hard-requirements'
 import { renderCvPdf, cvFileName } from '@/lib/cv-pdf'
 import { trackEvent, captureError } from '@/lib/analytics'
+import { pdfBytesToBuffer } from '@/lib/pdf-bytes'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -54,7 +55,7 @@ function toPublic(doc) {
     droppedClaims: doc.droppedClaims || [],
     requirementWarning: doc.requirementWarning || null,
     generatedAt: doc.updatedAt || doc.createdAt || null,
-    pdfBase64: doc.pdf ? Buffer.from(doc.pdf).toString('base64') : null,
+    pdfBase64: doc.pdf ? pdfBytesToBuffer(doc.pdf).toString('base64') : null,
   }
 }
 
