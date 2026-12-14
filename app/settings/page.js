@@ -2919,6 +2919,18 @@ export default function SettingsPage() {
     setOpenSection((prev) => (prev === id ? '' : id))
   }, [])
 
+  // Keep the open accordion aligned with the active destination group so
+  // a direct link / group switch lands on a visible section instead of
+  // collapsing everything.
+  useEffect(() => {
+    if (activeGroup === 'profil' && !PROFIL_SECTIONS.includes(openSection)) {
+      setOpenSection('profil')
+    }
+    if (activeGroup === 'installningar' && !SETTINGS_SECTIONS.includes(openSection)) {
+      setOpenSection(SETTINGS_SECTIONS[0])
+    }
+  }, [activeGroup]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const load = useCallback(async () => {
     try {
       const [p, sub, push, sessionsRes] = await Promise.all([

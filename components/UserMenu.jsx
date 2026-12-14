@@ -112,12 +112,12 @@ export default function UserMenu({
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
-          <Link href="/dashboard">
+          <Link href="/settings?group=profil">
             <User className="w-4 h-4" /> {t('chrome.userMenu.profile')}
           </Link>
         </DropdownMenuItem>
         <DropdownMenuItem asChild>
-          <Link href="/settings">
+          <Link href="/settings?group=installningar">
             <Settings className="w-4 h-4" /> {t('chrome.userMenu.settings')}
           </Link>
         </DropdownMenuItem>

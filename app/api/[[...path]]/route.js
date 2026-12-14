@@ -1746,7 +1746,10 @@ export async function POST(req, ctx) {
             ? samplePool.filter(j => doesJobMatchUserLocation(j, userLocations))
             : samplePool;
           const pickPool = inAreaSamples.length > 0 ? inAreaSamples : samplePool;
-          job = pickPool.length > 0 ? pickRandom(pickPool, 1)[0] : pickRandom(SAMPLE_JOBS, 1)[0];
+          if (pickPool.length === 0) {
+            return NextResponse.json({ ok: false, error: 'no_eligible_jobs' }, { status: 409 })
+          }
+          job = pickRandom(pickPool, 1)[0];
         }
       }
 

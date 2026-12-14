@@ -43,7 +43,7 @@ export default function TailoredCvModal({
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) onClose?.() }}>
       <DialogContent
-        className="max-w-2xl max-h-[85vh] overflow-y-auto"
+        className="max-w-2xl max-h-[85vh] overflow-y-auto break-words"
         data-testid="tailored-cv-modal"
       >
         <DialogHeader>
@@ -60,7 +60,7 @@ export default function TailoredCvModal({
           <div className="space-y-5">
             {/* ---- CV preview, same template language as the PDF ---- */}
             <div
-              className="rounded-lg border border-slate-200 bg-white p-5 text-slate-800"
+              className="rounded-lg border border-slate-200 bg-white p-5 text-slate-800 min-w-0 break-words [overflow-wrap:anywhere]"
               data-testid="tailored-cv-preview"
             >
               <div className="text-xl font-bold text-slate-900">
