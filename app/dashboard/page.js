@@ -1592,14 +1592,14 @@ function DashboardContent() {
             </Link>
             <div className="flex items-center gap-3">
               <Link
-                href="/settings"
+                href="/settings?group=installningar"
                 data-testid="dashboard-open-settings"
                 aria-label={t('dashboard.openSettings')}
                 // Round-94 (Task 1C): hover-prefetch — warm the /settings
                 // route while the user's pointer is already over the link
                 // so navigation feels instant (Next prefetches the RSC
                 // payload; no fetch on click).
-                onMouseEnter={() => router.prefetch('/settings')}
+                onMouseEnter={() => router.prefetch('/settings?group=installningar')}
                 className="inline-flex items-center justify-center w-9 h-9 rounded-md text-slate-500 hover:text-slate-900 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 transition-colors"
                 title={t('settings.pageTitle')}
               >
@@ -2413,7 +2413,7 @@ function DashboardContent() {
                 <div
                   role="tablist"
                   aria-label={t('dashboard.filterApplications')}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1 self-start sm:self-auto"
+                  className="flex flex-wrap items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1 self-start sm:self-auto"
                 >
                   {FILTERS.map(f => {
                     const count = apps.filter(f.match).length
@@ -2614,7 +2614,7 @@ function DashboardContent() {
             setRegenerating(false)
           }
         }}>
-          <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+          <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto overflow-x-hidden break-words">
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2">
                 <Briefcase className="w-5 h-5 text-indigo-600" />
@@ -2627,12 +2627,12 @@ function DashboardContent() {
             {prepApplication && prepProfile && (
               <div className="space-y-5">
                 {/* Job info */}
-                <div className="rounded-lg border border-slate-200 p-4 bg-slate-50">
-                  <div className="grid grid-cols-2 gap-2 text-sm">
-                    <div><span className="font-medium">{t('dashboard.labelCompany')}</span> {prepApplication.company}</div>
-                    <div><span className="font-medium">Titel:</span> {prepApplication.title}</div>
-                    <div><span className="font-medium">Ort:</span> {prepApplication.location}</div>
-                    <div><span className="font-medium">{t('dashboard.labelSource')}</span> {prepApplication.source}</div>
+                <div className="rounded-lg border border-slate-200 p-4 bg-slate-50 min-w-0">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm min-w-0">
+                    <div className="min-w-0 break-words"><span className="font-medium">{t('dashboard.labelCompany')}</span> {prepApplication.company}</div>
+                    <div className="min-w-0 break-words"><span className="font-medium">Titel:</span> {prepApplication.title}</div>
+                    <div className="min-w-0 break-words"><span className="font-medium">Ort:</span> {prepApplication.location}</div>
+                    <div className="min-w-0 break-words"><span className="font-medium">{t('dashboard.labelSource')}</span> {prepApplication.source}</div>
                   </div>
                 </div>
 
@@ -2675,7 +2675,7 @@ function DashboardContent() {
                         : <><Sparkles className="w-3 h-3 mr-1" /> Skriv nytt brev</>}
                     </Button>
                   </div>
-                  <div className="whitespace-pre-wrap text-sm leading-relaxed text-slate-800 font-serif bg-white border rounded-lg p-4">
+                  <div className="whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-800 font-serif bg-white border rounded-lg p-4 min-w-0 [overflow-wrap:anywhere]">
                     {prepApplication.coverLetter}
                   </div>
                 </div>
@@ -2894,7 +2894,7 @@ function DashboardContent() {
 
         {/* View Cover Letter Dialog */}
         <Dialog open={!!showLetter} onOpenChange={(o) => !o && setShowLetter(null)}>
-          <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+          <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto overflow-x-hidden break-words">
             <DialogHeader><DialogTitle>{showLetter?.company} — {showLetter?.title}</DialogTitle><DialogDescription>Förberedd {showLetter && fmtDate(showLetter.appliedAt)}</DialogDescription></DialogHeader>
             <div className="rounded-lg bg-slate-50 border p-4 whitespace-pre-wrap text-sm leading-relaxed font-serif">
               <TypewriterReveal text={showLetter?.coverLetter || ''} />
