@@ -1,4 +1,5 @@
-import { test, expect } from './_fixtures/auth'
+import { test, expect, expectHttpError } from './_fixtures/auth'
+import { openSettingsSection } from './_helpers/settingsSections'
 import { PDFDocument, StandardFonts } from 'pdf-lib'
 import { Document, Packer, Paragraph } from 'docx'
 
@@ -78,6 +79,7 @@ test.describe.serial('Settings: CV magic-bytes validation', () => {
 
   test('valid PDF: 200 OK, file card renders, success line shows tecken hittades', async ({ page }) => {
     await page.goto('/settings')
+    await openSettingsSection(page, 'career')
     await page.waitForSelector('[data-testid="settings-cv-dropzone"]', { timeout: 20_000 })
     const bytes = await makeTextPdf('CV magic-bytes PDF test')
     await page.setInputFiles('[data-testid="settings-cv-fileinput"]', {
@@ -92,6 +94,7 @@ test.describe.serial('Settings: CV magic-bytes validation', () => {
 
   test('valid DOCX: 200 OK, file card renders, success line shows tecken hittades', async ({ page }) => {
     await page.goto('/settings')
+    await openSettingsSection(page, 'career')
     await page.waitForSelector('[data-testid="settings-cv-dropzone"]', { timeout: 20_000 })
     const bytes = await makeDocx()
     await page.setInputFiles('[data-testid="settings-cv-fileinput"]', {
@@ -106,8 +109,13 @@ test.describe.serial('Settings: CV magic-bytes validation', () => {
     await expect(page.locator('[data-testid="settings-cv-success"]')).toContainText('tecken hittades')
   })
 
-  test('invalid magic bytes (text file with .pdf extension): 400 with SPECIFIC Swedish error', async ({ page }) => {
+  test('invalid magic bytes (text file with .pdf extension): 400 with SPECIFIC Swedish error', async ({ page, context }) => {
+    // This test provokes and asserts the 400 itself (error alert +
+    // Swedish wording below). Declare exactly that response so the
+    // browser's resource-load console message for it is expected.
+    expectHttpError(context, { url: '/api/upload-cv', status: 400 })
     await page.goto('/settings')
+    await openSettingsSection(page, 'career')
     await page.waitForSelector('[data-testid="settings-cv-dropzone"]', { timeout: 20_000 })
     // The first 5 bytes are "Hello" (0x48 0x65 0x6C 0x6C 0x6F) — NOT
     // the PDF signature (0x25 0x50 0x44 0x46 0x2D = "%PDF-"). The
@@ -129,7 +137,11 @@ test.describe.serial('Settings: CV magic-bytes validation', () => {
     await expect(page.locator('[data-testid="settings-cv-filecard"]')).toHaveCount(0)
   })
 
-  test('.doc file renamed to .docx: 400 with the SPECIFIC 2026-07-10 Swedish message', async ({ page }) => {
+  test('.doc file renamed to .docx: 400 with the SPECIFIC 2026-07-10 Swedish message', async ({ page, context }) => {
+    // The 400 is provoked on purpose and asserted below (the error
+    // alert only renders when the route answers !res.ok, with the two
+    // locked Swedish phrases). Declare exactly that response.
+    expectHttpError(context, { url: '/api/upload-cv', status: 400 })
     // Issue 5 (2026-07-10) added a SPECIALISED error message for
     // the most common upload pitfall: a classic .doc (OLE2
     // compound document) renamed to .docx by the user. The
@@ -158,6 +170,7 @@ test.describe.serial('Settings: CV magic-bytes validation', () => {
     // OLE2 signature simulates.
 
     await page.goto('/settings')
+    await openSettingsSection(page, 'career')
     await page.waitForSelector('[data-testid="settings-cv-dropzone"]', { timeout: 20_000 })
     await page.setInputFiles('[data-testid="settings-cv-fileinput"]', {
       name: 'gamal-doc.docx', // lying extension to trigger the specific branch
@@ -178,8 +191,13 @@ test.describe.serial('Settings: CV magic-bytes validation', () => {
     await expect(page.locator('[data-testid="settings-cv-filecard"]')).toHaveCount(0)
   })
 
-  test('tiny empty PDF: 400 TINY_PDF with a clear Swedish error (Round-58 heuristic)', async ({ page }) => {
+  test('tiny empty PDF: 400 TINY_PDF with a clear Swedish error (Round-58 heuristic)', async ({ page, context }) => {
+    // The 400 + TINY_PDF is provoked on purpose and asserted below
+    // ("för liten eller tom" alert, no file card). Declare exactly
+    // that response.
+    expectHttpError(context, { url: '/api/upload-cv', status: 400 })
     await page.goto('/settings')
+    await openSettingsSection(page, 'career')
     await page.waitForSelector('[data-testid="settings-cv-dropzone"]', { timeout: 20_000 })
     // Round-84 fix: the pre-Round-58 contract ("200 OK + empty-hint
     // banner for an empty-page PDF") was superseded by the Round-58 /

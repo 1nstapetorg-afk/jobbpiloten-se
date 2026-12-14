@@ -34,9 +34,9 @@ import {
 } from '../../lib/cv-ocr.js'
 
 test('visionModelForProvider maps each provider to a vision-capable model', () => {
-  // 2026-08-02: qwen/qwen3.6-27b — Groq decommissioned
+  // 2026-08-02: qwen/qwen3.8-27b — Groq decommissioned
   // llama-3.2-90b-vision-preview on 2025-04-14 (requests now 400).
-  assert.equal(visionModelForProvider('groq', 'x'), 'qwen/qwen3.6-27b')
+  assert.equal(visionModelForProvider('groq', 'x'), 'qwen/qwen3.8-27b')
   assert.equal(visionModelForProvider('openai', 'x'), 'gpt-4o-mini')
   assert.equal(visionModelForProvider('emergent', 'x'), 'gpt-4o-mini')
   // Unknown providers fall back to their own model.
@@ -45,7 +45,7 @@ test('visionModelForProvider maps each provider to a vision-capable model', () =
 
 test('visionModelChainForProvider returns the ordered fallback chain (primary first)', () => {
   const groq = visionModelChainForProvider('groq', 'x')
-  assert.equal(groq[0], 'qwen/qwen3.6-27b')
+  assert.equal(groq[0], 'qwen/qwen3.8-27b')
   assert.ok(groq.length >= 2, 'Groq chain must carry a secondary model for deprecation resilience')
   assert.equal(visionModelChainForProvider('openai', 'x')[0], 'gpt-4o-mini')
   assert.deepEqual(visionModelChainForProvider('unknown-vendor', 'fb'), ['fb'])
@@ -188,7 +188,7 @@ test('visionModelChainForProvider sources from the VISION_MODELS arrays (no sing
   const src = readFileSync('lib/cv-ocr.js', 'utf8')
   // Every provider entry must be an ARRAY (fallback chain) — a
   // regression to a bare string would break the retry loop.
-  assert.match(src, /groq: \['qwen\/qwen3\.6-27b'/)
+  assert.match(src, /groq: \['qwen\/qwen3\.8-27b'/)
   assert.match(src, /openai: \['gpt-4o-mini'\]/)
   assert.match(src, /emergent: \['gpt-4o-mini'\]/)
 })

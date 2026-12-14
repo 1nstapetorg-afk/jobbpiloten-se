@@ -1,4 +1,5 @@
 import { test, expect } from './_fixtures/auth'
+import { openSettingsSection } from './_helpers/settingsSections'
 import { PDFDocument, StandardFonts } from 'pdf-lib'
 
 /**
@@ -95,6 +96,7 @@ test.describe.serial('Settings: CV AI-extraction review panel', () => {
     })
 
     await page.goto('/settings')
+    await openSettingsSection(page, 'career')
     await page.waitForSelector('[data-testid="settings-cv-dropzone"]', {
       state: 'visible',
       timeout: 20_000,
@@ -150,6 +152,7 @@ test.describe.serial('Settings: CV AI-extraction review panel', () => {
     })
 
     await page.goto('/settings')
+    await openSettingsSection(page, 'career')
     await page.waitForSelector('[data-testid="settings-cv-dropzone"]', {
       state: 'visible',
       timeout: 20_000,
@@ -209,6 +212,7 @@ test.describe.serial('Settings: CV AI-extraction review panel', () => {
     })
 
     await page.goto('/settings')
+    await openSettingsSection(page, 'career')
     await page.waitForSelector('[data-testid="settings-cv-dropzone"]', {
       state: 'visible',
       timeout: 20_000,

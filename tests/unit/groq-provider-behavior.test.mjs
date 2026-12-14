@@ -80,8 +80,8 @@ test('Round-46 behaviour: GROQ_API_KEY wins over EMERGENT_LLM_KEY (precedence lo
   })
   assert.match(log, /provider=groq/, 'GROQ must take precedence over EMERGENT — actual log: ' + JSON.stringify(log))
   // Round-80 followup (2026-08-02): GROQ default model is now
-  // qwen/qwen3.6-27b (llama-3.3-70b-versatile shuts down 2026-08-16).
-  assert.match(log, /qwen\/qwen3\.6-27b/, 'must use the GROQ default model qwen/qwen3.6-27b — actual log: ' + JSON.stringify(log))
+  // qwen/qwen3.8-27b (llama-3.3-70b-versatile shuts down 2026-08-16).
+  assert.match(log, /qwen\/qwen3\.8-27b/, 'must use the GROQ default model qwen/qwen3.8-27b — actual log: ' + JSON.stringify(log))
   // Negative lock: ensure EMERGENT did NOT leak alongside GROQ.
   // .includes() over count-match: a future debug log that incidentally
   // mentions provider=emergent once still fails the lock (count-based
@@ -133,8 +133,8 @@ test('Round-46 behaviour: all three providers in env — GROQ wins (full precede
   })
   assert.match(log, /provider=groq/, 'GROQ must beat OPENAI and EMERGENT in the precedence chain — actual log: ' + JSON.stringify(log))
   // Round-80 followup (2026-08-02): GROQ default model is now
-  // qwen/qwen3.6-27b (llama-3.3-70b-versatile shuts down 2026-08-16).
-  assert.match(log, /qwen\/qwen3\.6-27b/, 'must use the GROQ default model qwen/qwen3.6-27b — actual log: ' + JSON.stringify(log))
+  // qwen/qwen3.8-27b (llama-3.3-70b-versatile shuts down 2026-08-16).
+  assert.match(log, /qwen\/qwen3\.8-27b/, 'must use the GROQ default model qwen/qwen3.8-27b — actual log: ' + JSON.stringify(log))
   assert.ok(!log.includes('provider=openai'), 'OPENAI must NOT be mentioned — actual log: ' + JSON.stringify(log))
   assert.ok(!log.includes('provider=emergent'), 'EMERGENT must NOT be mentioned — actual log: ' + JSON.stringify(log))
 })

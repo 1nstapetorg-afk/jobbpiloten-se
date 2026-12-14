@@ -28,7 +28,19 @@ test.describe('Dashboard: extension install banner', () => {
     // case a previous test left it set (the attribute is on
     // documentElement which is per-context, but Playwright reuses
     // contexts within a worker — better safe than sorry).
+    //
+    // The reload below must not abort the dashboard's initial
+    // loadJobs() fetch: an aborted fetch rejects with
+    // "TypeError: Failed to fetch", which the console gate reports as
+    // an application error. Wait for that request and its body before
+    // reloading (condition-based, no sleep).
+    const initialJobsResponse = page.waitForResponse(
+      (res) => res.url().includes('/api/jobs-available'),
+      { timeout: 30_000 },
+    )
     await page.goto('/dashboard')
+    const jobsResponse = await initialJobsResponse
+    await jobsResponse.finished()
     await page.evaluate(() => {
       document.documentElement.removeAttribute('data-jobbpiloten-ext')
     })

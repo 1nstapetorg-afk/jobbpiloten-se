@@ -9,6 +9,7 @@
 // Shared pure helpers live in lib/dashboard-helpers.js.
 
 import { useEffect, useState, useRef, useMemo, memo } from 'react'
+import Link from 'next/link'
 import { motion, useMotionValue, useTransform, animate, useReducedMotion } from 'framer-motion'
 import { Clock, TrendingUp, TrendingDown, Minus, Search, ExternalLink, Info } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
@@ -53,14 +54,20 @@ export function TrendBadge({ trend, delta }) {
 }
 
 /**
- * NextCronBanner — sticky-ish status pill at the top of the dashboard that
- * tells the user when the next daily cron will run. Updates its countdown
- * text every minute via a small `useEffect` interval so it stays accurate
- * even after the user leaves the tab open for hours. Amber accent matches
- * the rest of the brand palette. Renders nothing if `hideUntil` is set.
+ * NextCronBanner — status line at the top of the dashboard that tells the
+ * user when the next daily cron will run. Updates its countdown text every
+ * minute via a small `useEffect` interval so it stays accurate even after
+ * the user leaves the tab open for hours.
+ *
+ * Round-98 — deliberately slim and neutral: one row, soft amber wash, dark
+ * slate text and a single action link. The previous amber→orange gradient
+ * with a trailing tagline read as an alert and competed with the hero CTA.
+ * The tagline survives as a fallback when no action link is supplied.
  */
-export function NextCronBanner({ hideUntil = null }) {
-  const [now, setNow] = useState(() => new Date())
+export function NextCronBanner({ hideUntil = null, nextUpdate = 'Nästa uppdatering:', cronTagline = 'AI letar nya matchande jobb varje morgon.', actionLabel = null, actionHref = null }) {
+  // SSR-safe: start with null so the server and first client render
+  // agree (no Date() mismatch). The ticker populates `now` on mount.
+  const [now, setNow] = useState(null)
 
   // Visibility-aware ticker. We pause the interval when the tab is hidden
   // to avoid wasted wakes and Force a fresh tick on resume so the countdown
@@ -95,21 +102,28 @@ export function NextCronBanner({ hideUntil = null }) {
       document.removeEventListener('visibilitychange', applyVisibility)
     }
   }, [])
-  const target = useMemo(() => nextCronAt(now), [now])
-  const text = fmtTimeUntil(target, now)
+  const target = useMemo(() => (now ? nextCronAt(now) : null), [now])
+  const text = now ? fmtTimeUntil(target, now) : ''
   return (
     <div
       data-testid="next-cron-banner"
       role="status"
       aria-live="polite"
-      className="flex items-center gap-2 px-3 py-2 rounded-lg bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-200 text-amber-800 text-xs sm:text-sm shadow-sm"
+      className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-amber-100 bg-amber-50/60 px-3 py-1.5 text-xs text-slate-700"
     >
-      <Clock className="w-4 h-4 shrink-0" aria-hidden="true" />
-      <span className="font-medium">Nästa uppdatering:</span>
-      <span>{text}</span>
-      {!hideUntil && (
-        <span className="ml-auto text-amber-700/70 hidden sm:inline">AI letar nya matchande jobb varje morgon.</span>
-      )}
+      <Clock className="w-3.5 h-3.5 shrink-0 text-amber-600" aria-hidden="true" />
+      <span className="font-medium text-slate-800">{nextUpdate}</span>
+      <span className="text-slate-600">{text}</span>
+      {actionLabel && actionHref ? (
+        <Link
+          href={actionHref}
+          className="ml-auto rounded font-medium text-amber-800 underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+        >
+          {actionLabel}
+        </Link>
+      ) : (!hideUntil && (
+        <span className="ml-auto hidden text-slate-500 sm:inline">{cronTagline}</span>
+      ))}
     </div>
   )
 }

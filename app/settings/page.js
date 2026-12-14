@@ -34,16 +34,19 @@ import {
   Download, Trash2, Save, Loader2, ArrowLeft, ShieldAlert,
   Briefcase, FileUp, AlertTriangle, Upload, Sparkles, Check, Puzzle, Bot,
   MessageSquareQuote, Pencil, Star as StarFill, BookOpen, ListChecks,
+  IdCard, Languages, ChevronDown,
 } from 'lucide-react'
 import CVFileUpload from '@/components/CVFileUpload'
 import ProfileAvatar from '@/components/ProfileAvatar'
 import UserMenu from '@/components/UserMenu'
+import LanguageSwitcher from '@/components/LanguageSwitcher'
 import { AVATARS, AVATAR_ORDER } from '@/components/avatars'
 import { AVATAR_RARITY, RARITY_TIERS } from '@/lib/avatar-keys'
 import { SUPPORT_EMAIL, VAPID_PUBLIC_KEY, EXTENSION_PUBLISHED, EXTENSION_STORE_URL, EXTENSION_INSTALL_GUIDE_PATH } from '@/lib/siteConfig'
 import { STYLE_PRESETS, resolveStylePreset } from '@/lib/style-presets.mjs'
 import { detectCvFormattingIssues } from '@/lib/ats-keywords'
 import { findStyleInconsistencies, renderInconsistencyCopy } from '@/lib/style-consistency'
+import { useT } from '@/components/LanguageProvider'
 // 2026-07-16 (Round-12) — Auto-fill field registry. Single source of
 // truth for the 16 new fields the extension's FIELD_PATTERNS dispatch
 // on. lib/extension-profile.js#buildExtensionProfile imports the same
@@ -71,6 +74,11 @@ import {
 } from '@/lib/field-taxonomy'
 
 // ---------------------- Helpers ----------------------
+
+// Round-98 — localStorage key for the open accordion section. Kept in
+// module scope so the read, the write and any future deep-link handler
+// can never drift on the string.
+const SETTINGS_OPEN_SECTION_KEY = 'jobbpiloten.settings.openSection'
 
 /** Split a comma-list text field into a cleaned string array, dropping
  *  empties / surrounding whitespace. Used for `jobTitles` and `locations`
@@ -124,7 +132,7 @@ const fmtDate = (d) => {
   const x = new Date(d)
   return Number.isNaN(x.getTime())
     ? '—'
-    : `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`
+    : `${x.getUTCFullYear()}-${String(x.getUTCMonth() + 1).padStart(2, '0')}-${String(x.getUTCDate()).padStart(2, '0')}`
 }
 
 /**
@@ -430,7 +438,76 @@ function buildPatch(profile, form) {
  */
 const PICTURE_MAX_BYTES = 2 * 1024 * 1024 // 2 MB — matches server-side guard
 const PICTURE_ACCEPTED_MIME = new Set(['image/jpeg', 'image/png', 'image/webp'])
+/**
+ * SettingsSection — Round-98 accordion row for /settings.
+ *
+ * The panel is ALWAYS mounted and only ever animated between
+ * `grid-template-rows: 0fr` and `1fr`. That is a hard requirement, not
+ * a nicety: the page owns one big dirty-form state (ProfileEditor), so
+ * conditionally rendering a closed section would unmount its inputs,
+ * drop in-flight uploads and reset half the form. Radix's Accordion
+ * unmounts its Content on close unless every item opts into forceMount,
+ * which is easy to regress — hence this small hand-rolled row.
+ *
+ * Accessibility: a real <button> gives Enter/Space for free,
+ * aria-expanded + aria-controls link header and panel, and `inert`
+ * removes the collapsed subtree from the tab order (the panel is
+ * visually hidden but still in the DOM).
+ */
+function SettingsSection({ id, icon: Icon, title, description, open, onToggle, children }) {
+  const headerId = `settings-section-${id}-header`
+  const panelId = `settings-section-${id}-panel`
+  return (
+    <section className="rounded-xl border border-slate-200 bg-white shadow-card overflow-hidden">
+      <h2 className="m-0">
+        <button
+          type="button"
+          id={headerId}
+          aria-expanded={open ? 'true' : 'false'}
+          aria-controls={panelId}
+          onClick={() => onToggle(id)}
+          data-testid={`settings-section-${id}`}
+          data-open={open ? 'true' : 'false'}
+          className="flex w-full min-h-[64px] items-center gap-3 px-4 sm:px-5 py-3.5 text-left transition-colors hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500"
+        >
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
+            <Icon className="w-4 h-4" aria-hidden="true" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-semibold text-slate-900">{title}</span>
+            {description ? (
+              <span className="mt-0.5 block text-xs leading-snug text-slate-500">{description}</span>
+            ) : null}
+          </span>
+          <ChevronDown
+            className={`h-4 w-4 shrink-0 text-slate-400 transition-transform duration-300 ${open ? 'rotate-180' : ''}`}
+            aria-hidden="true"
+          />
+        </button>
+      </h2>
+      <div
+        id={panelId}
+        role="region"
+        aria-labelledby={headerId}
+        // React 18.3 knows `inert` as a boolean attribute: `true` renders
+        // `inert=""` (panel untabbable while collapsed), `false` omits it.
+        // Passing an empty STRING logs a warning and is treated as false —
+        // which silently left the collapsed fields in the tab order.
+        inert={!open}
+        className={`grid transition-[grid-template-rows] duration-300 ease-out motion-reduce:transition-none ${open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`}
+      >
+        <div className="overflow-hidden">
+          <div className="px-4 sm:px-5 pb-5 pt-1">{children}</div>
+        </div>
+      </div>
+    </section>
+  )
+}
+
 function ProfilePictureSection({ profile, value, onChange, collectedAvatars = [], onCollectedAvatarsChange }) {
+  // Round-97 — this sub-component previously rendered hardcoded Swedish
+  // aria-labels; it needs its own translator binding.
+  const t = useT()
   const initialTab = value?.type === 'upload' ? 'upload' : 'avatar'
   const [tab, setTab] = useState(initialTab)
   const [error, setError] = useState('')
@@ -497,7 +574,7 @@ function ProfilePictureSection({ profile, value, onChange, collectedAvatars = []
     <section className="space-y-4" data-testid="settings-profile-picture">
       <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
         <Sparkles className="w-4 h-4 text-indigo-600" />
-        <h3 className="text-sm font-semibold text-slate-900">Din profilbild</h3>
+        <h3 className="text-sm font-semibold text-slate-900">{t('settings.profilePicture')}</h3>
       </div>
       <p className="text-xs text-slate-500 -mt-1">
         Välj en av våra tecknade avatarer eller ladda upp ett eget foto —
@@ -547,7 +624,7 @@ function ProfilePictureSection({ profile, value, onChange, collectedAvatars = []
       {/* Tabs */}
       <div
         role="tablist"
-        aria-label="Profilbildkälla"
+        aria-label={t('settings.avatarSource')}
         className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1"
       >
         {[
@@ -580,7 +657,7 @@ function ProfilePictureSection({ profile, value, onChange, collectedAvatars = []
         <div
           data-testid="settings-pp-collection-progress"
           className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-700"
-          aria-label="Samlingsstatus för JobbPiloten-avatarerna"
+          aria-label={t('settings.avatarCollectionAria')}
         >
           <span className="font-semibold">
             <Sparkles className="w-3 h-3 inline mr-1 text-amber-600" />
@@ -623,7 +700,7 @@ function ProfilePictureSection({ profile, value, onChange, collectedAvatars = []
                 title={`${entry.name} — klicka för att välja`}
                 className={
                   'group flex flex-col items-center gap-1.5 p-2 rounded-lg border transition-all ' +
-                  'focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ' +
+                  'focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 ' +
                   (isSelected
                     ? 'border-amber-400 bg-amber-50 ring-[3px] ring-amber-300 scale-[1.05] shadow-sm'
                     : 'border-slate-200 hover:border-amber-300 hover:bg-amber-50/40 hover:scale-[1.05] hover:shadow-md')
@@ -668,7 +745,7 @@ function ProfilePictureSection({ profile, value, onChange, collectedAvatars = []
                 if (file) handleFile(file)
               }}
               onDragOver={(e) => e.preventDefault()}
-              className="rounded-lg border-2 border-dashed border-slate-300 bg-slate-50/60 hover:border-amber-400 hover:bg-amber-50/40 px-4 py-7 text-center cursor-pointer transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+              className="rounded-lg border-2 border-dashed border-slate-300 bg-slate-50/60 hover:border-amber-400 hover:bg-amber-50/40 px-4 py-7 text-center cursor-pointer transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
               data-testid="settings-pp-dropzone"
             >
               <div className="mx-auto w-12 h-12 rounded-full bg-amber-100 flex items-center justify-center mb-3">
@@ -758,7 +835,16 @@ function ProfilePictureSection({ profile, value, onChange, collectedAvatars = []
   )
 }
 
-function ProfileEditor({ profile, onSaved }) {
+// Round-98 — ProfileEditor now renders the page's first four accordion
+// sections (Profil / Personuppgifter / Karriärprofil / MediPlus
+// Auto-Fill) plus the shared save row, because they all share ONE form
+// state and one dirty-patch save. The open/closed state itself lives in
+// SettingsPage (`openSection` + `toggleSection`) so the accordion has a
+// single owner and only one section can be open at a time;
+// `autoFillExtras` lets the page drop the extension cards into the
+// Auto-Fill panel without lifting any form state out of here.
+function ProfileEditor({ profile, onSaved, openSection, onToggleSection, autoFillExtras }) {
+  const t = useT()
   // Form state. `jobTitles` and `locations` are kept as comma-separated
   // strings (single text input) — split into arrays only at save time.
   // The coercion `profile -> form` shape lives in `formFromProfile` so
@@ -790,11 +876,11 @@ function ProfileEditor({ profile, onSaved }) {
         body: JSON.stringify({ summary: form.cvSummary, focus: 'resultat' }),
       })
       const json = await res.json().catch(() => ({}))
-      if (!res.ok || !json.ok) throw new Error(json.error || 'Kunde inte förbättra.')
+      if (!res.ok || !json.ok) throw new Error(json.error || t('settings.errEnhance', { msg: '' }))
       setField('cvSummary', String(json.enhanced || form.cvSummary))
-      toast.success(`Förbättrad (${json.source || 'pure'}). Granska och spara.`)
+      toast.success(t('settings.enhanced', { source: json.source || 'pure' }))
     } catch (err) {
-      toast.error('Kunde inte förbättra: ' + err.message)
+      toast.error(t('settings.errEnhance', { msg: err.message }))
     } finally {
       setEnhancingCv(false)
     }
@@ -904,13 +990,13 @@ function ProfileEditor({ profile, onSaved }) {
       })
       const json = await res.json().catch(() => ({}))
       if (!res.ok || !json.ok) {
-        toast.error(json.error || 'Kunde inte spara ändringarna')
+        toast.error(json.error || t('settings.errSave'))
         return
       }
-      toast.success(`Profil uppdaterad (${json.updated ?? Object.keys(patch).length} fält)`)
+      toast.success(t('settings.profileUpdated', { n: json.updated ?? Object.keys(patch).length }))
       onSaved?.()
     } catch (err) {
-      toast.error('Oj, något gick fel: ' + err.message)
+      toast.error(t('common.errorGeneric', { msg: err.message }))
     } finally {
       setSaving(false)
     }
@@ -922,25 +1008,37 @@ function ProfileEditor({ profile, onSaved }) {
   }
 
   return (
-    <div className="space-y-6">
-      {/* ---- Profilbild (top of form so users see their face first) ---- */}
-      <ProfilePictureSection
-        profile={profile}
-        value={form.profilePicture}
-        onChange={(v) => setField('profilePicture', v)}
-        collectedAvatars={form.collectedAvatars}
-        onCollectedAvatarsChange={(next) => setField('collectedAvatars', next)}
-      />
+    <div className="space-y-3">
+      {/* ---- Profil (avatar picker + photo upload) ---- */}
+      <SettingsSection
+        id="profil"
+        icon={User}
+        title={t('settings.sectionProfile')}
+        description={t('settings.sectionProfileDesc')}
+        open={openSection === 'profil'}
+        onToggle={onToggleSection}
+      >
+        <ProfilePictureSection
+          profile={profile}
+          value={form.profilePicture}
+          onChange={(v) => setField('profilePicture', v)}
+          collectedAvatars={form.collectedAvatars}
+          onCollectedAvatarsChange={(next) => setField('collectedAvatars', next)}
+        />
+      </SettingsSection>
 
       {/* ---- Personuppgifter ---- */}
-      <section className="space-y-4">
-        <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
-          <User className="w-4 h-4 text-indigo-600" />
-          <h3 className="text-sm font-semibold text-slate-900">Personuppgifter</h3>
-        </div>
+      <SettingsSection
+        id="personal"
+        icon={IdCard}
+        title={t('settings.sectionPersonal')}
+        description={t('settings.sectionPersonalDesc')}
+        open={openSection === 'personal'}
+        onToggle={onToggleSection}
+      >
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="space-y-1.5">
-            <Label htmlFor="fullName">Fullständigt namn</Label>
+            <Label htmlFor="fullName">{t('settings.fullName')}</Label>
             <Input
               id="fullName"
               data-testid="settings-fullName"
@@ -983,7 +1081,7 @@ function ProfileEditor({ profile, onSaved }) {
           </div>
           {/* 2026-07-21 (Round-73 / BUG F) — split nuvarande arbete */}
           <div className="space-y-1.5">
-            <Label htmlFor="currentJobTitle">Nuvarande arbete / titel</Label>
+            <Label htmlFor="currentJobTitle">{t('settings.currentJobTitle')}</Label>
             <Input
               id="currentJobTitle"
               data-testid="settings-currentJobTitle"
@@ -993,7 +1091,7 @@ function ProfileEditor({ profile, onSaved }) {
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="currentOrganization">Nuvarande arbetsgivare / organisation</Label>
+            <Label htmlFor="currentOrganization">{t('settings.currentOrganization')}</Label>
             <Input
               id="currentOrganization"
               data-testid="settings-currentOrganization"
@@ -1031,7 +1129,7 @@ function ProfileEditor({ profile, onSaved }) {
               field above) so the user can paste a foreign-issued
               case id if their AF-handläggare uses one. */}
           <div className="sm:col-span-2 space-y-1.5">
-            <Label htmlFor="afCaseNumber">Arbetsförmedlingens ärendenummer (valfritt)</Label>
+            <Label htmlFor="afCaseNumber">{t('settings.afCaseNumber')}</Label>
             <Input
               id="afCaseNumber"
               data-testid="settings-afCaseNumber"
@@ -1039,20 +1137,24 @@ function ProfileEditor({ profile, onSaved }) {
               onChange={(e) => setField('afCaseNumber', e.target.value)}
               placeholder="t.ex. 2024-12345"
             />
-            <p className="text-[10px] text-slate-500">Visas i din Aktivitetsrapport så AF kan koppla rapporten till ditt ärende.</p>
+            <p className="text-[10px] text-slate-500">{t('settings.afCaseHint')}</p>
           </div>
         </div>
-      </section>
+      </SettingsSection>
 
-      {/* ---- Karriär ---- */}
-      <section className="space-y-4">
-        <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
-          <Briefcase className="w-4 h-4 text-indigo-600" />
-          <h3 className="text-sm font-semibold text-slate-900">Karriärprofil</h3>
-        </div>
+      {/* ---- Karriärprofil (career fields + CV) ---- */}
+      <SettingsSection
+        id="career"
+        icon={Briefcase}
+        title={t('settings.sectionCareer')}
+        description={t('settings.sectionCareerDesc')}
+        open={openSection === 'career'}
+        onToggle={onToggleSection}
+      >
+        <div className="space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="space-y-1.5 sm:col-span-2">
-            <Label htmlFor="jobTitles">Önskade jobbtitlar (komma-separerade)</Label>
+            <Label htmlFor="jobTitles">{t('settings.jobTitles')}</Label>
             <Input
               id="jobTitles"
               data-testid="settings-jobTitles"
@@ -1062,17 +1164,17 @@ function ProfileEditor({ profile, onSaved }) {
             />
           </div>
           <div className="space-y-1.5 sm:col-span-2">
-            <Label htmlFor="locations">Önskade orter (komma-separerade)</Label>
+            <Label htmlFor="locations">{t('settings.locations')}</Label>
             <Input
               id="locations"
               data-testid="settings-locations"
               value={form.locations}
               onChange={(e) => setField('locations', e.target.value)}
-              placeholder="Stockholm, Göteborg, Distans"
+              placeholder={t('settings.locationsPlaceholder')}
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="salaryMin">Minimilön (kr/mån)</Label>
+            <Label htmlFor="salaryMin">{t('settings.salaryMin')}</Label>
             <Input
               id="salaryMin"
               type="number"
@@ -1084,10 +1186,10 @@ function ProfileEditor({ profile, onSaved }) {
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="experience">Erfarenhetsnivå</Label>
+            <Label htmlFor="experience">{t('settings.experience')}</Label>
             <Select value={form.experience} onValueChange={(v) => setField('experience', v)}>
               <SelectTrigger id="experience" data-testid="settings-experience">
-                <SelectValue placeholder="Välj nivå" />
+                <SelectValue placeholder={t('settings.chooseLevel')} />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="Junior">Junior</SelectItem>
@@ -1100,17 +1202,17 @@ function ProfileEditor({ profile, onSaved }) {
             <Label htmlFor="workPreference">Arbetsform</Label>
             <Select value={form.workPreference} onValueChange={(v) => setField('workPreference', v)}>
               <SelectTrigger id="workPreference" data-testid="settings-workPreference">
-                <SelectValue placeholder="Välj arbetsform" />
+                <SelectValue placeholder={t('settings.chooseWorkType')} />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="remote">Distansarbete</SelectItem>
                 <SelectItem value="hybrid">Hybrid</SelectItem>
-                <SelectItem value="onsite">På plats</SelectItem>
+                <SelectItem value="onsite">{t('settings.onsite')}</SelectItem>
               </SelectContent>
             </Select>
           </div>
           <div className="space-y-2 sm:col-span-2">
-            <Label>Anställningstyp (välj en eller flera)</Label>
+            <Label>{t('settings.employmentType')}</Label>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2" data-testid="settings-employmentType">
               {EMPLOYMENT_TYPE_OPTIONS.map((opt) => {
                 const isChecked = Array.isArray(form.employmentType) && form.employmentType.includes(opt.value)
@@ -1137,7 +1239,7 @@ function ProfileEditor({ profile, onSaved }) {
 
         {/* Industries to avoid — checkbox row */}
         <div className="space-y-2">
-          <Label>Branscher att undvika</Label>
+          <Label>{t('settings.avoidIndustries')}</Label>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             {INDUSTRY_OPTIONS.map((ind) => (
               <label
@@ -1154,11 +1256,11 @@ function ProfileEditor({ profile, onSaved }) {
             ))}
           </div>
         </div>
-      </section>
+        </div>
 
-      {/* ---- CV ---- */}
-      <section className="space-y-4">
-        <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
+        {/* ---- CV ---- */}
+        <div className="space-y-4 pt-4 mt-4 border-t border-slate-100">
+        <div className="flex items-center gap-2">
           <FileUp className="w-4 h-4 text-indigo-600" />
           <h3 className="text-sm font-semibold text-slate-900">CV-fil</h3>
         </div>
@@ -1183,14 +1285,14 @@ function ProfileEditor({ profile, onSaved }) {
             this textarea is a fallback that only matters when no file
             is attached. */}
         <div className="space-y-1.5 pt-3 border-t border-dashed border-slate-200">
-          <Label htmlFor="cvSummary">Eller skriv manuell sammanfattning</Label>
+          <Label htmlFor="cvSummary">{t('settings.manualSummary')}</Label>
           <Textarea
             id="cvSummary"
             ref={cvSummaryRef}
             data-testid="settings-cvSummary"
             value={form.cvSummary}
             onChange={(e) => setField('cvSummary', e.target.value)}
-            placeholder="Valfri kort sammanfattning. AI:n använder CV-filen om den finns — detta är ett reservalternativ."
+                          placeholder={t('settings.manualSummaryPlaceholder')}
             rows={4}
             maxLength={1500}
           />
@@ -1222,7 +1324,7 @@ function ProfileEditor({ profile, onSaved }) {
               title={(form.cvSummary || '').trim().length < 50 ? 'Minst 50 tecken krävs för att förbättra.' : 'Förbättra formuleringen med AI (resultatfokus).'}
               className="text-xs"
             >
-              {enhancingCv ? <><Loader2 className="w-3 h-3 mr-1 animate-spin" /> Förbättrar...</> : <><Sparkles className="w-3 h-3 mr-1" /> Förbättra formulering</>}
+              {enhancingCv ? <><Loader2 className="w-3 h-3 mr-1 animate-spin" /> {t('settings.improving')}</> : <><Sparkles className="w-3 h-3 mr-1" /> {t('settings.improveWording')}</>}
             </Button>
             <a
               href="/api/cv-pdf"
@@ -1232,7 +1334,7 @@ function ProfileEditor({ profile, onSaved }) {
             >
               <Download className="w-3 h-3 mr-1" /> Ladda ner CV-PDF
             </a>
-            <span className="text-[10px] text-slate-400">Resultatfokus — ton: starka verb, mätbara effekter.</span>
+            <span className="text-[10px] text-slate-400">{t('settings.resultFocus')}</span>
           </div>
           {/* Part 5 — CV formatting cleanup hint. Surfaces the
               detectCvFormattingIssues() output above the textarea
@@ -1309,15 +1411,20 @@ function ProfileEditor({ profile, onSaved }) {
             </div>
           )}
         </div>
-      </section>
-
-      {/* ---- 2026-07-16 (Round-12) — Auto-fill-inställningar ---- */}
-      <section className="space-y-4" data-testid="settings-round12-autofill">
-        <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
-          <ListChecks className="w-4 h-4 text-indigo-600" />
-          <h3 className="text-sm font-semibold text-slate-900">Auto-fill-inställningar</h3>
         </div>
-        <p className="text-xs text-slate-500 -mt-1 leading-relaxed">
+      </SettingsSection>
+
+      {/* ---- MediPlus Auto-Fill (field settings + extension) ---- */}
+      <SettingsSection
+        id="autofill"
+        icon={ListChecks}
+        title={t('settings.sectionAutoFill')}
+        description={t('settings.sectionAutoFillDesc')}
+        open={openSection === 'autofill'}
+        onToggle={onToggleSection}
+      >
+        <div className="space-y-4" data-testid="settings-round12-autofill">
+        <p className="text-xs text-slate-500 leading-relaxed">
           Dessa fält styr hur JobbPiloten-tillägget fyller i ansökningsformulär åt dig.
           Kryssrutorna motsvarar ja/nej-frågor (körkort, arbetstillstånd, erfarenhet, språk, etc.).
           Dropdowns och datum används för frågor om ålder, kön och nationalitet.
@@ -1364,7 +1471,7 @@ function ProfileEditor({ profile, onSaved }) {
             <Label htmlFor="industry">Bransch</Label>
             <Select value={form.industry || ''} onValueChange={handleIndustryChange}>
               <SelectTrigger id="industry" data-testid="settings-industry">
-                <SelectValue placeholder="Välj bransch" />
+                <SelectValue placeholder={t('settings.chooseIndustry')} />
               </SelectTrigger>
               <SelectContent>
                 {INDUSTRIES.map((ind) => (
@@ -1372,7 +1479,7 @@ function ProfileEditor({ profile, onSaved }) {
                 ))}
               </SelectContent>
             </Select>
-            <p className="text-[10px] text-slate-500">Styr vilka branschspecifika fält som visas nedan och som tillägget besvarar automatiskt.</p>
+            <p className="text-[10px] text-slate-500">{t('settings.industryFieldsHint')}</p>
           </div>
           {form.industry && (
             <MemoIndustryFieldsForm
@@ -1395,8 +1502,8 @@ function ProfileEditor({ profile, onSaved }) {
             above (same single source: lib/field-taxonomy.js
             UNIVERSAL_FIELDS). */}
         <div className="pt-3 border-t border-dashed border-slate-200 space-y-2" data-testid="settings-universal-block">
-          <Label className="text-sm font-semibold text-slate-800">Universella fält</Label>
-          <p className="text-[10px] text-slate-500">Fält som fylls i vid varje ansökan — status nedan visar vad som finns på din profil.</p>
+          <Label className="text-sm font-semibold text-slate-800">{t('settings.universalFields')}</Label>
+          <p className="text-[10px] text-slate-500">{t('settings.universalHint')}</p>
           <ul className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-1">
             {UNIVERSAL_FIELDS.map((f) => {
               const val = resolveUniversalProfileValue(profile, f.key)
@@ -1419,7 +1526,7 @@ function ProfileEditor({ profile, onSaved }) {
             ("+46") has room to breathe. */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-dashed border-slate-200">
           <div className="space-y-1.5">
-            <Label htmlFor="yearsExperience">År av erfarenhet</Label>
+            <Label htmlFor="yearsExperience">{t('settings.yearsExperience')}</Label>
             <Input
               id="yearsExperience"
               type="number"
@@ -1441,7 +1548,7 @@ function ProfileEditor({ profile, onSaved }) {
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="dateOfBirth">Födelsedatum</Label>
+            <Label htmlFor="dateOfBirth">{t('settings.dateOfBirth')}</Label>
             <Input
               id="dateOfBirth"
               type="date"
@@ -1451,10 +1558,10 @@ function ProfileEditor({ profile, onSaved }) {
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="gender">Kön</Label>
+            <Label htmlFor="gender">{t('settings.gender')}</Label>
             <Select value={form.gender} onValueChange={(v) => setField('gender', v)}>
               <SelectTrigger id="gender" data-testid="settings-gender">
-                <SelectValue placeholder="Välj kön" />
+                <SelectValue placeholder={t('settings.chooseGender')} />
               </SelectTrigger>
               <SelectContent>
                 {ROUND12_GENDER_OPTIONS.map((opt) => (
@@ -1474,7 +1581,7 @@ function ProfileEditor({ profile, onSaved }) {
             />
           </div>
           <div className="space-y-1.5 sm:col-span-2">
-            <Label htmlFor="phoneCountryCode">Telefon landskod (default +46)</Label>
+            <Label htmlFor="phoneCountryCode">{t('settings.phoneCountryCodeLabel')}</Label>
             <Input
               id="phoneCountryCode"
               data-testid="settings-phoneCountryCode"
@@ -1483,14 +1590,14 @@ function ProfileEditor({ profile, onSaved }) {
               placeholder="+46"
               maxLength={8}
             />
-            <p className="text-[10px] text-slate-500">Används i dropdown-menyn för landskod på ansökningsformulär.</p>
+            <p className="text-[10px] text-slate-500">{t('settings.phoneCountryCodeHint')}</p>
           </div>
         </div>
 
         {/* Skills multi-select — chips layout matching the
             anställningstyp grid above for visual consistency. */}
         <div className="space-y-2 pt-3 border-t border-dashed border-slate-200">
-          <Label>Kompetenser (välj alla som gäller)</Label>
+          <Label>{t('settings.skills')}</Label>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2" data-testid="settings-skills">
             {ROUND12_SKILL_OPTIONS.map((skill) => {
               const isChecked = Array.isArray(form.skills) && form.skills.includes(skill)
@@ -1553,14 +1660,20 @@ function ProfileEditor({ profile, onSaved }) {
             />
           </div>
         </div>
-      </section>
+        </div>
+
+        {/* Extension install + connected devices live in this same panel:
+            they ARE the Auto-Fill surface (settings the extension reads,
+            then the thing that consumes them). */}
+        {autoFillExtras}
+      </SettingsSection>
 
       {/* ---- Save row ---- */}
       <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-100">
         <div className="text-xs text-slate-500">
           {dirty
-            ? <>Du har <strong className="text-indigo-600">{Object.keys(patch).length}</strong> osparade ändringar.</>
-            : 'Alla ändringar är sparade.'}
+            ? t('settings.unsavedCount', { n: Object.keys(patch).length })
+            : t('settings.savedAll')}
         </div>
         <div className="flex items-center gap-2">
           <Button variant="outline" size="sm" onClick={handleReset} disabled={!dirty || saving}>
@@ -1573,7 +1686,7 @@ function ProfileEditor({ profile, onSaved }) {
             data-testid="settings-save"
             className="bg-indigo-600 hover:bg-indigo-700 text-white"
           >
-            {saving ? <><Loader2 className="w-3 h-3 mr-1 animate-spin" /> Sparar...</> : <><Save className="w-3 h-3 mr-1" /> Spara ändringar</>}
+            {saving ? <><Loader2 className="w-3 h-3 mr-1 animate-spin" /> {t('settings.saving')}</> : <><Save className="w-3 h-3 mr-1" /> {t('settings.saveChanges')}</>}
           </Button>
         </div>
       </div>
@@ -1582,6 +1695,7 @@ function ProfileEditor({ profile, onSaved }) {
 }
 
 function SubscriptionCard({ subscription, profile, onPortal }) {
+  const t = useT()
   const [opening, setOpening] = useState(false)
   const handleManage = async () => {
     if (opening) return
@@ -1601,7 +1715,7 @@ function SubscriptionCard({ subscription, profile, onPortal }) {
       <Card className="border-0 shadow-sm" data-testid="settings-subscription">
         <CardHeader>
           <CardTitle className="flex items-center gap-2"><CreditCard className="w-5 h-5 text-indigo-600" /> Prenumeration</CardTitle>
-          <CardDescription>Ingen aktiv prenumeration hittades.</CardDescription>
+          <CardDescription>{t('settings.noActiveSubscription')}</CardDescription>
         </CardHeader>
         <CardContent>
           <p className="text-sm text-slate-600">
@@ -1626,7 +1740,7 @@ function SubscriptionCard({ subscription, profile, onPortal }) {
     inactive: { label: 'Inaktiv', tone: 'bg-slate-200 text-slate-700' },
   }
   const status = statusLabels[subscription.status] || statusLabels.inactive
-  const intervalLabels = { month: 'Månadsvis', year: 'Årsvis' }
+  const intervalLabels = { month: t('settings.monthly'), year: t('settings.yearly') }
 
   return (
     <Card className="border-0 shadow-sm" data-testid="settings-subscription">
@@ -1634,7 +1748,7 @@ function SubscriptionCard({ subscription, profile, onPortal }) {
         <CardTitle className="flex items-center gap-2">
           <CreditCard className="w-5 h-5 text-indigo-600" /> Prenumeration
         </CardTitle>
-        <CardDescription>Hantera din plan och fakturering via Stripe.</CardDescription>
+        <CardDescription>{t('settings.managePlanDesc')}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
@@ -1659,7 +1773,7 @@ function SubscriptionCard({ subscription, profile, onPortal }) {
           {subscription.currentPeriodEnd && (
             <div>
               <div className="text-xs uppercase tracking-wider text-slate-500 font-medium">
-                {subscription.cancelAtPeriodEnd ? 'Avslutas' : 'Förnyas'}
+                {subscription.cancelAtPeriodEnd ? t('settings.cancelling') : t('settings.renewing')}
               </div>
               <div className="mt-1 text-sm text-slate-900">{fmtDate(subscription.currentPeriodEnd)}</div>
             </div>
@@ -1674,7 +1788,7 @@ function SubscriptionCard({ subscription, profile, onPortal }) {
               disabled={opening}
               data-testid="settings-open-portal"
             >
-              {opening ? <><Loader2 className="w-3 h-3 mr-1 animate-spin" /> Öppnar...</> : <><ExternalLink2 className="w-3 h-3 mr-1" /> Hantera prenumeration</>}
+              {opening ? <><Loader2 className="w-3 h-3 mr-1 animate-spin" /> {t('settings.opening')}</> : <><ExternalLink2 className="w-3 h-3 mr-1" /> {t('settings.manageSub')}</>}
             </Button>
           ) : (
             <Button
@@ -1708,6 +1822,7 @@ function ExternalLink2(props) {
 }
 
 function NotificationsCard({ pushActive, onToggle, pushLoading }) {
+  const t = useT()
   return (
     <Card className="border-0 shadow-sm" data-testid="settings-notifications">
       <CardHeader>
@@ -1715,7 +1830,7 @@ function NotificationsCard({ pushActive, onToggle, pushLoading }) {
           {pushActive ? <Bell className="w-5 h-5 text-emerald-600" /> : <BellOff className="w-5 h-5 text-slate-400" />}
           Push-notiser
         </CardTitle>
-        <CardDescription>Få en notis när AI-assistenten hittar nya matchande jobb.</CardDescription>
+        <CardDescription>{t('dashboard.pushDesc')}</CardDescription>
       </CardHeader>
       <CardContent>
         <div className="flex items-center justify-between gap-4">
@@ -1735,7 +1850,7 @@ function NotificationsCard({ pushActive, onToggle, pushLoading }) {
               ? <><Loader2 className="w-3 h-3 mr-1 animate-spin" /> Laddar...</>
               : pushActive
                 ? <><BellOff className="w-3 h-3 mr-1" /> Avaktivera</>
-                : <><Bell className="w-3 h-3 mr-1" /> Aktivera push-notiser</>}
+                : <><Bell className="w-3 h-3 mr-1" /> {t('settings.enablePush')}</>}
           </Button>
         </div>
         <p className="text-xs text-slate-500 mt-3 leading-relaxed">
@@ -1755,6 +1870,11 @@ function NotificationsCard({ pushActive, onToggle, pushLoading }) {
  * irreversible actions. Empty / wrong phrases are rejected server-side too.
  */
 function DeleteAccountDialog({ open, onOpenChange, onConfirm, deleting, deletionResult }) {
+  // Round-98 — this dialog rendered whenever /settings mounted and used
+  // `t()` without ever declaring the translator, so every visit to
+  // /settings crashed with "ReferenceError: t is not defined" and the
+  // page's ErrorBoundary replaced the whole page with "Något gick fel".
+  const t = useT()
   const [phrase, setPhrase] = useState('')
   const phraseOk = phrase === 'RADERA MITT KONTO'
 
@@ -1802,7 +1922,7 @@ function DeleteAccountDialog({ open, onOpenChange, onConfirm, deleting, deletion
               disabled={deleting}
             />
             {phrase && !phraseOk && (
-              <p className="text-xs text-red-600">Frasen stämmer inte — skriv exakt som visas ovan.</p>
+              <p className="text-xs text-red-600">{t('settings.phraseMismatch')}</p>
             )}
           </div>
         </div>
@@ -1819,7 +1939,7 @@ function DeleteAccountDialog({ open, onOpenChange, onConfirm, deleting, deletion
           >
             {deleting
               ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Raderar...</>
-              : <><Trash2 className="w-4 h-4 mr-2" /> Radera permanent</>}
+              : <><Trash2 className="w-4 h-4 mr-2" /> {t('settings.deletePermanently')}</>}
           </Button>
         </DialogFooter>
 
@@ -1886,6 +2006,7 @@ function fmtLimit(n) {
  *                   has `aiFallbackEnabled` in its ALLOWED list).
  */
 function AIUsageCard({ stats, loading, onToggle, toggleLoading }) {
+  const t = useT()
   const tier = stats?.tier || 'Basic'
   const monthlyCap = stats?.limit ?? 10
   const used = stats?.count ?? 0
@@ -1899,7 +2020,7 @@ function AIUsageCard({ stats, loading, onToggle, toggleLoading }) {
     <Card className="border-0 shadow-sm" data-testid="settings-ai-usage">
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <Bot className="w-5 h-5 text-indigo-600" /> AI-hjälp i ansökningsformulär
+          <Bot className="w-5 h-5 text-indigo-600" /> {t('settings.aiHelpForms')}
         </CardTitle>
         <CardDescription>
           Låter AI skriva svar på frågor som "Varför vill du jobba hos oss?" när du fyller i ansökningar via vår browser-extension.
@@ -1923,7 +2044,7 @@ function AIUsageCard({ stats, loading, onToggle, toggleLoading }) {
             onCheckedChange={onToggle}
             disabled={toggleLoading}
             data-testid="settings-ai-toggle"
-            aria-label="Aktivera AI-svar på okända frågor"
+            aria-label={t('settings.aiAnswersToggleAria')}
           />
         </div>
         {/* --- Usage counter --- */}
@@ -1977,7 +2098,7 @@ function AIUsageCard({ stats, loading, onToggle, toggleLoading }) {
             ))}
           </ul>
           <div className="mt-3 text-xs text-slate-500">
-            <a href="/#priser" className="underline hover:text-slate-700">Se pris &nbsp;→</a>
+            <a href="/#priser" className="underline hover:text-slate-700">{t('settings.viewPricing')} &nbsp;→</a>
           </div>
         </div>
       </CardContent>
@@ -2005,6 +2126,7 @@ function AIUsageCard({ stats, loading, onToggle, toggleLoading }) {
  *   • soft-launch → /extension-install with sideload walkthrough
  */
 function ExtensionInstallCard({ published, storeUrl, installGuidePath }) {
+  const t = useT()
   const [extensionInstalled, setExtensionInstalled] = useState(false)
   const [checked, setChecked] = useState(false)
 
@@ -2034,7 +2156,7 @@ function ExtensionInstallCard({ published, storeUrl, installGuidePath }) {
     <Card className="border-0 shadow-sm" data-testid="settings-extension-install">
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <Puzzle className="w-5 h-5 text-indigo-600" /> Webbläsartillägg
+          <Puzzle className="w-5 h-5 text-indigo-600" /> {t('settings.extension')}
         </CardTitle>
         <CardDescription>
           Installera JobbPiloten Auto-Fill för att fylla i ansökningsformulär med ett klick.
@@ -2062,7 +2184,7 @@ function ExtensionInstallCard({ published, storeUrl, installGuidePath }) {
             <Button
               size="sm"
               asChild
-              className="bg-amber-500 hover:bg-amber-600 text-white"
+              className="bg-slate-900 hover:bg-slate-800 text-white"
             >
               <Link
                 href={ctaHref}
@@ -2088,13 +2210,14 @@ function ExtensionInstallCard({ published, storeUrl, installGuidePath }) {
 }
 
 function BrowserExtensionCard({ sessions, loading, onDisconnectOne, disconnectingOneId, onDisconnectAll, disconnectingAll, onOpenDisconnectAll }) {
+  const t = useT()
   return (<Card className="border-0 shadow-sm">
     <CardHeader>
       <CardTitle className="flex items-center gap-2"><Puzzle className="w-5 h-5 text-indigo-600" /> JobbPiloten Auto-Fill</CardTitle>
-      <CardDescription>Webbläsare och enheter som är anslutna till din profil.</CardDescription>
+      <CardDescription>{t('settings.connectedDevices')}</CardDescription>
     </CardHeader>
     <CardContent className="space-y-4">
-      {loading ? <Skeleton className="h-9 w-full" /> : sessions.length === 0 ? <div className="text-sm text-slate-600">Inga anslutna enheter</div> : (
+      {loading ? <Skeleton className="h-9 w-full" /> : sessions.length === 0 ? <div className="text-sm text-slate-600">{t('settings.noDevices')}</div> : (
         <ul className="space-y-2">{sessions.map((s) => {
           // Pop-up-driven mints carry `source: 'extension-popup-auth'`
           // (see app/extension-auth/page.js + app/api/extension/token/route.js).
@@ -2109,8 +2232,7 @@ function BrowserExtensionCard({ sessions, loading, onDisconnectOne, disconnectin
           return (
             <li key={s._id || s.token} className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 px-3 py-2.5">
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2 min-w-0">
-                  <div className="text-sm font-medium text-slate-900 truncate">{s.userAgent || '(okänd webbläsare)'}</div>
+                <div className="flex items-center gap-2 min-w-0">                      <div className="text-sm font-medium text-slate-900 truncate">{s.userAgent || '(okänd webbläsare)'}</div>
                   {isPopup ? (
                     <Badge
                       className="bg-amber-100 text-amber-800 border-amber-200 text-[10px] font-semibold tracking-wider px-1.5 py-0.5 rounded whitespace-nowrap"
@@ -2127,22 +2249,23 @@ function BrowserExtensionCard({ sessions, loading, onDisconnectOne, disconnectin
                 </div>
                 <div className="text-[11px] text-slate-500">Ansluten {fmtRelative(s.createdAt)}</div>
               </div>
-              <Button size="sm" variant="outline" onClick={() => onDisconnectOne(s)} disabled={disconnectingOneId === (s._id || s.token)}>Koppla från</Button>
+              <Button size="sm" variant="outline" onClick={() => onDisconnectOne(s)} disabled={disconnectingOneId === (s._id || s.token)}>{t('settings.disconnect')}</Button>
             </li>
           )
         })}</ul>
       )}
-      {sessions.length > 0 && <Button size="sm" variant="outline" className="text-red-700" onClick={onOpenDisconnectAll}>Logga ut från alla enheter</Button>}
+      {sessions.length > 0 && <Button size="sm" variant="outline" className="text-red-700" onClick={onOpenDisconnectAll}>{t('settings.logoutAll')}</Button>}
     </CardContent>
 </Card>)}
 
 function DisconnectAllDialog({ open, onOpenChange, onConfirm, disconnecting }) {
+  const t = useT()
   const [phrase, setPhrase] = useState('')
   const phraseOk = phrase === 'LOGGA UT ALLA' || phrase === 'LOGGA UT FRAN ALLA'
   return (<Dialog open={open} onOpenChange={onOpenChange}>
-    <DialogContent><DialogHeader><DialogTitle>Logga ut från alla enheter</DialogTitle></DialogHeader>
+    <DialogContent><DialogHeader><DialogTitle>{t('settings.logoutAll')}</DialogTitle></DialogHeader>
       <Input value={phrase} onChange={(e) => setPhrase(e.target.value)} placeholder="LOGGA UT ALLA" />
-      <DialogFooter><Button onClick={onConfirm} disabled={!phraseOk || disconnecting}>Logga ut alla</Button></DialogFooter>
+      <DialogFooter><Button onClick={onConfirm} disabled={!phraseOk || disconnecting}>{t('settings.logoutAllShort')}</Button></DialogFooter>
     </DialogContent>
 </Dialog>)}
 
@@ -2169,6 +2292,7 @@ function DisconnectAllDialog({ open, onOpenChange, onConfirm, disconnecting }) {
  * `<label>` so clicking the description text toggles the radio.
  */
 function AIStyleCard({ currentStyleId, onStyleChanged }) {
+  const t = useT()
   // Resolve the initial value from the canonical resolver so an
   // unknown stored value (e.g. from a future-removed preset) falls
   // back to the default and renders the radio for the default,
@@ -2215,11 +2339,11 @@ function AIStyleCard({ currentStyleId, onStyleChanged }) {
         // Roll back the optimistic flip — the toast surfaces the
         // server's reason so the user knows what to try.
         setActiveId(prev)
-        toast.error(json.error || 'Kunde inte spara AI-stilen')
+        toast.error(json.error || t('settings.aiStyleSaveFailed'))
         return
       }
       const preset = STYLE_PRESETS.find((p) => p.id === id)
-      toast.success(`AI-stil: ${preset?.label || id}`)
+      toast.success(t('settings.aiStyle', { style: preset?.label || id }))
       // Round-38 (Part 3 polish): notify the parent so the
       // profile's stylePreference field is updated locally. The
       // SettingsPage parent uses this to keep its in-memory
@@ -2228,7 +2352,7 @@ function AIStyleCard({ currentStyleId, onStyleChanged }) {
       onStyleChanged?.(id)
     } catch (err) {
       setActiveId(prev)
-      toast.error('Oj, något gick fel: ' + err.message)
+      toast.error(t('common.errorGeneric', { msg: err.message }))
     } finally {
       setSaving(false)
     }
@@ -2376,6 +2500,7 @@ const SAVED_ANSWERS_EMPTY = [] // sentinel — the empty state below renders thi
  * wrapper so e2e assertions on the parent testid never break).
  */
 function AnswerMemoryCard() {
+  const t = useT()
   const [items, setItems] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -2448,11 +2573,11 @@ function AnswerMemoryCard() {
       if (saved && saved.updatedAt) {
         setItems((prev) => prev.map((it) => it.id === id ? { ...it, ...saved } : it))
       }
-      toast.success(nextQuality >= 5 ? 'Markerad som bra' : 'Stjärnan borttagen')
+      toast.success(nextQuality >= 5 ? t('settings.ratingSaved') : t('settings.ratingRemoved'))
     } catch (err) {
       // Roll back.
       setItems((prev) => prev.map((it) => it.id === id ? { ...it, quality: current.quality } : it))
-      toast.error('Oj, något gick fel: ' + err.message)
+      toast.error(t('common.errorGeneric', { msg: err.message }))
     }
   }
 
@@ -2467,7 +2592,7 @@ function AnswerMemoryCard() {
     if (!current) return
     const nextAnswer = draftAnswer.trim()
     if (!nextAnswer) {
-      toast.error('Svaret kan inte vara tomt.')
+      toast.error(t('settings.answerEmpty'))
       return
     }
     // Optimistic update.
@@ -2486,11 +2611,11 @@ function AnswerMemoryCard() {
       if (saved && saved.updatedAt) {
         setItems((prev) => prev.map((it) => it.id === current.id ? { ...it, ...saved } : it))
       }
-      toast.success('Svar sparat')
+      toast.success(t('settings.answerSaved'))
     } catch (err) {
       // Roll back.
       setItems((prev) => prev.map((it) => it.id === current.id ? { ...it, answer: prevAnswer } : it))
-      toast.error('Oj, något gick fel: ' + err.message)
+      toast.error(t('common.errorGeneric', { msg: err.message }))
     }
   }
 
@@ -2509,10 +2634,10 @@ function AnswerMemoryCard() {
       })
       const json = await res.json().catch(() => ({}))
       if (!res.ok || !json.ok) throw new Error(json.error || 'Kunde inte radera.')
-      toast.success('Svar borttaget')
+      toast.success(t('settings.answerRemoved'))
     } catch (err) {
       setItems(prev)
-      toast.error('Oj, något gick fel: ' + err.message)
+      toast.error(t('common.errorGeneric', { msg: err.message }))
     }
   }
 
@@ -2660,7 +2785,7 @@ function AnswerMemoryCard() {
                               onClick={saveEdit}
                               className="h-7 text-xs bg-indigo-600 hover:bg-indigo-700 text-white"
                               data-testid={`settings-saved-answer-save-${it.id}`}
-                            >Spara svar</Button>
+                            >{t('settings.saveAnswer')}</Button>
                           </div>
                         </div>
                       </div>
@@ -2677,7 +2802,7 @@ function AnswerMemoryCard() {
                       data-testid={`settings-saved-answer-star-${it.id}`}
                       className={
                         'inline-flex items-center justify-center w-8 h-8 rounded-md transition ' +
-                        'focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ' +
+                        'focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 ' +
                         (it.quality >= 5
                           ? 'text-amber-500 hover:text-amber-600'
                           : 'text-slate-300 hover:text-amber-400 hover:scale-110 active:scale-95')
@@ -2719,6 +2844,7 @@ function AnswerMemoryCard() {
 // ---------------------- Page ----------------------
 
 export default function SettingsPage() {
+  const t = useT()
   const { isLoaded } = useUser()
   const router = useRouter()
   const [profile, setProfile] = useState(null)
@@ -2740,6 +2866,29 @@ export default function SettingsPage() {
   const [aiStats, setAiStats] = useState(null)
   const [aiLoading, setAiLoading] = useState(true)
   const [aiToggleLoading, setAiToggleLoading] = useState(false)
+  // Round-98 — accordion state. One section open at a time (an empty
+  // string means every section is collapsed); the choice persists in
+  // localStorage so a returning user lands where they left off. The
+  // `hydrated` ref keeps the persist-effect from clobbering the stored
+  // value with the default before the restore-effect has applied it.
+  const [openSection, setOpenSection] = useState('profil')
+  const sectionHydrated = useRef(false)
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(SETTINGS_OPEN_SECTION_KEY)
+      if (saved !== null) setOpenSection(saved)
+    } catch (_) { /* private mode / storage disabled */ }
+    sectionHydrated.current = true
+  }, [])
+  useEffect(() => {
+    if (!sectionHydrated.current) return
+    try {
+      window.localStorage.setItem(SETTINGS_OPEN_SECTION_KEY, openSection)
+    } catch (_) { /* ignore quota errors */ }
+  }, [openSection])
+  const toggleSection = useCallback((id) => {
+    setOpenSection((prev) => (prev === id ? '' : id))
+  }, [])
 
   const load = useCallback(async () => {
     try {
@@ -2763,7 +2912,7 @@ export default function SettingsPage() {
       setLoadingSessions(false)
     } catch (e) {
       console.error('load err', e)
-      toast.error('Kunde inte ladda inställningar')
+      toast.error(t('settings.errLoad'))
     }
     setLoading(false)
   }, [router])
@@ -2809,16 +2958,16 @@ export default function SettingsPage() {
       })
       const json = await res.json().catch(() => ({}))
       if (!res.ok || !json.ok) {
-        toast.error(json.error || 'Kunde inte uppdatera AI-inställning')
+        toast.error(json.error || t('settings.aiAnswersFailed'))
         return
       }
       // Re-read stats so the counter / progress / toggle are in sync
       // after a server roundtrip — keeps optimistic-update drift at
       // zero when the server writes the value unchanged.
       setAiStats((prev) => prev ? { ...prev, aiFallbackEnabled: nextValue } : prev)
-      toast.success(nextValue ? 'AI-svar aktiverat' : 'AI-svar avaktiverat')
+      toast.success(nextValue ? t('settings.aiAnswersOn') : t('settings.aiAnswersOff'))
     } catch (err) {
-      toast.error('Oj, något gick fel: ' + err.message)
+      toast.error(t('common.errorGeneric', { msg: err.message }))
     } finally {
       setAiToggleLoading(false)
     }
@@ -2832,9 +2981,9 @@ export default function SettingsPage() {
         window.location.href = json.url
         return
       }
-      toast.error(json.error || 'Kunde inte öppna portalen')
+      toast.error(json.error || t('settings.portalFailed'))
     } catch (err) {
-      toast.error('Oj, något gick fel: ' + err.message)
+      toast.error(t('common.errorGeneric', { msg: err.message }))
     }
   }
 
@@ -2857,15 +3006,15 @@ export default function SettingsPage() {
         if (subscription) await subscription.unsubscribe()
         await fetch('/api/push-unsubscribe', { method: 'POST', headers: { 'Content-Type': 'application/json' } })
         setPushActive(false)
-        toast.success('Push-notiser avaktiverade')
+        toast.success(t('settings.pushDisabled'))
       } else {
         if (!('Notification' in window)) {
-          toast.error('Push-notiser stöds inte i din webbläsare.')
+          toast.error(t('settings.pushUnsupported'))
           return
         }
         const permission = await Notification.requestPermission()
         if (permission !== 'granted') {
-          toast.error('Du måste tillåta push-notiser i webbläsaren.')
+          toast.error(t('settings.pushDenied'))
           return
         }
         const registration = await navigator.serviceWorker.register('/service-worker.js')
@@ -2882,11 +3031,11 @@ export default function SettingsPage() {
         })
         const json = await subRes.json()
         setPushActive(json.active || false)
-        toast.success('Push-notiser aktiverade!')
+        toast.success(t('settings.pushEnabled'))
       }
     } catch (e) {
       console.error('push error', e)
-      toast.error('Kunde inte aktivera push-notiser: ' + e.message)
+      toast.error(t('settings.pushEnableFailed', { msg: e.message }))
     } finally {
       setPushLoading(false)
     }
@@ -2904,7 +3053,7 @@ export default function SettingsPage() {
       })
       if (!res.ok) {
         const json = await res.json().catch(() => ({}))
-        toast.error(json.error || 'Kunde inte ladda ner data')
+        toast.error(json.error || t('settings.downloadFailed'))
         return
       }
       // Server returns Content-Disposition: attachment; filename=… so a
@@ -2920,9 +3069,9 @@ export default function SettingsPage() {
       a.click()
       a.remove()
       URL.revokeObjectURL(url)
-      toast.success('Data nedladdad — kolla din mapp för nedladdningar')
+      toast.success(t('settings.dataDownloaded'))
     } catch (err) {
-      toast.error('Oj, något gick fel: ' + err.message)
+      toast.error(t('common.errorGeneric', { msg: err.message }))
     } finally {
       setExporting(false)
     }
@@ -2942,11 +3091,11 @@ export default function SettingsPage() {
       })
       const json = await res.json().catch(() => ({}))
       if (!res.ok || !json.ok) {
-        toast.error(json.error || 'Kunde inte radera kontot')
+        toast.error(json.error || t('settings.deleteFailed'))
         return
       }
       setDeletionResult(json.deleted || {})
-      toast.success('Ditt konto är raderat')
+      toast.success(t('settings.accountDeleted'))
       // After successful deletion, write out a clean slate — clear the
       // demo-mode marker, drop the demo cookie, then navigate home so the
       // user sees the landing page rather than a dead /settings.
@@ -2958,7 +3107,7 @@ export default function SettingsPage() {
         window.location.href = '/?account-deleted=1'
       }, 1500)
     } catch (err) {
-      toast.error('Oj, något gick fel: ' + err.message)
+      toast.error(t('common.errorGeneric', { msg: err.message }))
     } finally {
       setDeleting(false)
     }
@@ -2970,10 +3119,10 @@ export default function SettingsPage() {
     try {
       const res = await fetch('/api/extension/token?token=' + encodeURIComponent(session.token), { method: 'DELETE', credentials: 'include' })
       const json = await res.json().catch(() => ({}))
-      if (!res.ok || !json.ok) { toast.error(json.error || 'Kunde inte koppla från.'); return }
+      if (!res.ok || !json.ok) { toast.error(json.error || t('settings.disconnectOneFailed')); return }
       setSessions((prev) => prev.filter((s) => (s._id || s.token) !== (session._id || session.token)))
-      toast.success('Enhet frånkopplad')
-    } catch (e) { toast.error('Oj, något gick fel: ' + e.message) } finally { setDisconnectingOneId(null) }
+      toast.success(t('settings.deviceDisconnected'))
+    } catch (e) { toast.error(t('common.errorGeneric', { msg: e.message })) } finally { setDisconnectingOneId(null) }
   }
 
   const disconnectAll = async () => {
@@ -2982,11 +3131,11 @@ export default function SettingsPage() {
     try {
       const res = await fetch('/api/extension/token', { method: 'DELETE', credentials: 'include' })
       const json = await res.json().catch(() => ({}))
-      if (!res.ok || !json.ok) { toast.error(json.error || 'Kunde inte frånkoppla.'); return }
+      if (!res.ok || !json.ok) { toast.error(json.error || t('settings.disconnectAllFailed')); return }
       setSessions([])
       setDisconnectAllOpen(false)
-      toast.success('Alla enheter frånkopplade')
-    } catch (e) { toast.error('Oj, något gick fel: ' + e.message) } finally { setDisconnectingAll(false) }
+      toast.success(t('settings.allDisconnected'))
+    } catch (e) { toast.error(t('common.errorGeneric', { msg: e.message })) } finally { setDisconnectingAll(false) }
   }
 
   if (!isLoaded || loading) {
@@ -2994,7 +3143,7 @@ export default function SettingsPage() {
       // Round-94: skeleton loading state mirrors the settings layout
       // (sticky nav + page header + profile card) so content swaps in
       // without a layout jump or a spinner flash.
-      <div className="min-h-screen bg-slate-50" data-testid="settings-loading-skeleton">
+      <div className="min-h-screen bg-slate-50 scheme-light" data-testid="settings-loading-skeleton">
         <div className="border-b bg-white/90 backdrop-blur-md sticky top-0 z-30">
           <div className="container mx-auto px-4 py-3 flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -3015,11 +3164,18 @@ export default function SettingsPage() {
 
   return (
     <ErrorBoundary>
-      <div className="min-h-screen bg-slate-50">
+      {/* Round-98 — `scheme-light` pins the shadcn tokens to their light
+          values for this subtree, and `text-slate-900` pins the inherited
+          text colour (body is `text-foreground`, near-white in dark mode).
+          /settings is a light-only page; without both, a visitor who chose
+          dark on the landing page gets dark Cards (and grey-on-grey muted
+          surfaces) plus near-white inherited text inside these white
+          panels. */}
+      <div className="min-h-screen bg-slate-50 scheme-light text-slate-900">
         <nav className="border-b border-slate-100 bg-white/90 backdrop-blur-md sticky top-0 z-30">
           <div className="container mx-auto px-4 py-3 flex items-center justify-between gap-3">
             <Link href="/" className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-600 to-blue-600 flex items-center justify-center">
+              <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-600 to-indigo-500 flex items-center justify-center">
                 <Plane className="w-4 h-4 text-white -rotate-45" />
               </div>
               <span className="font-semibold">JobbPiloten</span>
@@ -3050,105 +3206,115 @@ export default function SettingsPage() {
           >
             <div className="inline-flex items-center gap-2 bg-indigo-50 text-indigo-700 text-xs font-semibold px-3 py-1 rounded-full mb-3 border border-indigo-100">
               <SettingsIcon className="w-3 h-3" />
-              Konto
+              {t('settings.accountBadge')}
             </div>
-            <h1 className="text-3xl md:text-4xl font-bold text-slate-900">Inställningar</h1>
+            <h1 className="text-3xl md:text-4xl font-bold text-slate-900">{t('settings.pageTitle')}</h1>
             <p className="text-slate-600 mt-2 text-base max-w-2xl">
-              Hantera din profil, prenumeration och notiser. Du kan också exportera eller radera dina uppgifter när som helst.
+              {t('settings.pageSubtitle')}
             </p>
           </motion.div>
 
-          {/* Profile */}
-          <motion.div
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, delay: 0.05, ease: [0.16, 1, 0.3, 1] }}
-            className="mb-6"
-          >
-            <Card className="border-0 shadow-sm">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <User className="w-5 h-5 text-indigo-600" /> Profil
-                </CardTitle>
-                <CardDescription>
-                  Informationen AI:n använder för att skriva dina personliga brev.
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                {profile ? (
-                  <ProfileEditor
-                    key={profile.clerkId || profile.id || 'profile'}
-                    profile={profile}
-                    onSaved={() => load()}
-                  />
-                ) : (
-                  <div className="space-y-3">
-                    <Skeleton className="h-8 w-1/2" />
-                    <Skeleton className="h-8 w-2/3" />
-                    <Skeleton className="h-8 w-1/3" />
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          </motion.div>
+          {/* Round-98 — accordion sections. Order: Profil,
+              Personuppgifter, Karriärprofil and MediPlus Auto-Fill (all
+              rendered by ProfileEditor, which owns the shared form state
+              and the save row), then Prenumeration, Aviseringar,
+              AI-skydd, Språk and Data & exporter. */}
+          <div className="mb-6 space-y-3" data-testid="settings-accordion">
+            {profile ? (
+              <ProfileEditor
+                key={profile.clerkId || profile.id || 'profile'}
+                profile={profile}
+                onSaved={() => load()}
+                openSection={openSection}
+                onToggleSection={toggleSection}
+                autoFillExtras={
+                  <>
+                    <div className="pt-4 mt-4 border-t border-slate-100">
+                      <ExtensionInstallCard
+                        published={EXTENSION_PUBLISHED}
+                        storeUrl={EXTENSION_STORE_URL}
+                        installGuidePath={EXTENSION_INSTALL_GUIDE_PATH}
+                      />
+                    </div>
+                    <div className="pt-4">
+                      <BrowserExtensionCard
+                        sessions={sessions}
+                        loading={loadingSessions}
+                        onDisconnectOne={disconnectOne}
+                        disconnectingOneId={disconnectingOneId}
+                        onDisconnectAll={disconnectAll}
+                        disconnectingAll={disconnectingAll}
+                        onOpenDisconnectAll={() => setDisconnectAllOpen(true)}
+                      />
+                    </div>
+                  </>
+                }
+              />
+            ) : (
+              <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-card">
+                <Skeleton className="h-8 w-1/2" />
+                <Skeleton className="h-8 w-2/3" />
+                <Skeleton className="h-8 w-1/3" />
+              </div>
+            )}
+          </div>
 
-          {/* Subscription */}
-          <motion.div
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, delay: 0.10, ease: [0.16, 1, 0.3, 1] }}
-            className="mb-6"
-          >
-            <SubscriptionCard
-              subscription={subscription}
-              profile={profile}
-              onPortal={openPortal}
-            />
-          </motion.div>
+          {/* Prenumeration */}
+          <div className="mb-6">
+            <SettingsSection
+              id="prenumeration"
+              icon={CreditCard}
+              title={t('settings.sectionSubscription')}
+              description={t('settings.managePlanDesc')}
+              open={openSection === 'prenumeration'}
+              onToggle={toggleSection}
+            >
+              <SubscriptionCard
+                subscription={subscription}
+                profile={profile}
+                onPortal={openPortal}
+              />
+            </SettingsSection>
+          </div>
 
-          {/* Notifications */}
-          <motion.div
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, delay: 0.15, ease: [0.16, 1, 0.3, 1] }}
-            className="mb-6"
-          >
-            <NotificationsCard
-              pushActive={pushActive}
-              pushLoading={pushLoading}
-              onToggle={togglePush}
-            />
-          </motion.div>
-
-          <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, delay: 0.175, ease: [0.16, 1, 0.3, 1] }} className="mb-6">
-            <ExtensionInstallCard
-              published={EXTENSION_PUBLISHED}
-              storeUrl={EXTENSION_STORE_URL}
-              installGuidePath={EXTENSION_INSTALL_GUIDE_PATH}
-            />
-          </motion.div>
-
-          <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, delay: 0.18, ease: [0.16, 1, 0.3, 1] }} className="mb-6">
-            <BrowserExtensionCard sessions={sessions} loading={loadingSessions} onDisconnectOne={disconnectOne} disconnectingOneId={disconnectingOneId} onDisconnectAll={disconnectAll} disconnectingAll={disconnectingAll} onOpenDisconnectAll={() => setDisconnectAllOpen(true)} />
-          </motion.div>
-
-          {/* ---- AI usage / toggle ---- */}
+          {/* Aviseringar */}
+          <div className="mb-6">
+            <SettingsSection
+              id="aviseringar"
+              icon={Bell}
+              title={t('settings.sectionNotifications')}
+              description={t('settings.sectionNotificationsDesc')}
+              open={openSection === 'aviseringar'}
+              onToggle={toggleSection}
+            >
+              <NotificationsCard
+                pushActive={pushActive}
+                pushLoading={pushLoading}
+                onToggle={togglePush}
+              />
+            </SettingsSection>
+          </div>
+          {/* ---- AI-skydd (usage + style + saved answers) ---- */}
           {/* Rendered independently from `profile` because the AI
               card reads from /api/ai-usage only — a profile load
               failure (e.g. unreachable Clerk) shouldn't blank the
               AI counter for the demo user. The card shows its own
               skeleton until aiLoading clears. */}
-          <motion.div
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, delay: 0.19, ease: [0.16, 1, 0.3, 1] }}
-            className="mb-6"
-          >
+          <div className="mb-6">
+            <SettingsSection
+              id="ai"
+              icon={Bot}
+              title={t('settings.sectionAi')}
+              description={t('settings.sectionAiDesc')}
+              open={openSection === 'ai'}
+              onToggle={toggleSection}
+            >
+            <div className="space-y-4">
             {aiLoading ? (
               <Card className="border-0 shadow-sm" data-testid="settings-ai-usage-loading">
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
-                    <Bot className="w-5 h-5 text-indigo-600" /> AI-hjälp i ansökningsformulär
+                    <Bot className="w-5 h-5 text-indigo-600" /> {t('settings.aiHelpForms')}
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
@@ -3166,54 +3332,41 @@ export default function SettingsPage() {
                 toggleLoading={aiToggleLoading}
               />
             )}
-          </motion.div>
-
-          {/* AI-stil för ansökningar (Round-35 / Part 3). Sits right
-              after the AI usage card so the user sees the related
-              "how the AI behaves" controls together. Independent
-              save flow — a single-field PUT to /api/profile-update,
-              not a multi-field form patch — so it manages its own
-              loading + toast state instead of piggybacking on the
-              page-level ProfileEditor. */}
-          <motion.div
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, delay: 0.195, ease: [0.16, 1, 0.3, 1] }}
-            className="mb-6"
-          >
             <AIStyleCard
               currentStyleId={profile?.stylePreference}
               onStyleChanged={() => load()}
             />
-          </motion.div>
-
-          {/* Sparade svar (frontend-förhandsvisning) */}
-          <motion.div
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, delay: 0.195, ease: [0.16, 1, 0.3, 1] }}
-            className="mb-6"
-          >
             <AnswerMemoryCard />
-          </motion.div>
+            </div>
+            </SettingsSection>
+          </div>
+
+
+          {/* Språk */}
+          <div className="mb-6">
+            <SettingsSection
+              id="sprak"
+              icon={Languages}
+              title={t('settings.sectionLanguage')}
+              description={t('settings.sectionLanguageDesc')}
+              open={openSection === 'sprak'}
+              onToggle={toggleSection}
+            >
+              <LanguageSwitcher />
+            </SettingsSection>
+          </div>
 
           {/* Data & privacy */}
-          <motion.div
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, delay: 0.20, ease: [0.16, 1, 0.3, 1] }}
-            className="mb-6"
-          >
-            <Card className="border-0 shadow-sm" data-testid="settings-data">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Database className="w-5 h-5 text-indigo-600" /> Data & integritet
-                </CardTitle>
-                <CardDescription>
-                  Exportera eller radera dina uppgifter — rättigheter enligt GDPR art. 17 och 20.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-5">
+          <div className="mb-6">
+            <SettingsSection
+              id="data"
+              icon={Database}
+              title={t('settings.sectionData')}
+              description={t('settings.sectionDataDesc')}
+              open={openSection === 'data'}
+              onToggle={toggleSection}
+            >
+              <div className="space-y-5" data-testid="settings-data">
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-lg border border-slate-200 p-4 hover:border-slate-300 transition-colors">
                   <div className="space-y-1">
                     <div className="font-medium text-sm text-slate-900 flex items-center gap-2">
@@ -3233,7 +3386,7 @@ export default function SettingsPage() {
                     className="shrink-0"
                   >
                     {exporting
-                      ? <><Loader2 className="w-3 h-3 mr-1 animate-spin" /> Förbereder...</>
+                      ? <><Loader2 className="w-3 h-3 mr-1 animate-spin" /> {t('settings.preparing')}</>
                       : <><Download className="w-3 h-3 mr-1" /> Ladda ner JSON</>}
                   </Button>
                 </div>
@@ -3260,9 +3413,9 @@ export default function SettingsPage() {
                     Radera konto
                   </Button>
                 </div>
-              </CardContent>
-            </Card>
-          </motion.div>
+              </div>
+            </SettingsSection>
+          </div>
 
           {/* Footer light */}
           <footer className="mt-8 text-center text-xs text-slate-400">

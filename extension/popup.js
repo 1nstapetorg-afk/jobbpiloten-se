@@ -1404,6 +1404,84 @@ function setupBridgeAliveListener() {
   } catch (_) { /* older Chrome — diagnostics shows 'okänt' */ }
 }
 
+// ---- Round-97 — fill summary ----
+//
+// content.js writes `jobbpiloten_fillSummary` when fillAll() finishes:
+//   { filled, missing, reviewNeeded, flagged: [{ ref, label, status }], at }
+// We mirror the toast sentence and deep-link every flagged field back
+// into the page (content.js handles JOBBPILOTEN_FOCUS_FIELD by
+// scrolling to + focusing the element behind `data-jobbpiloten-ref`).
+async function renderFillSummary() {
+  const section = document.getElementById('jp-review')
+  const title = document.getElementById('jp-review-title')
+  const list = document.getElementById('jp-review-list')
+  if (!section || !title || !list) return
+  let summary = null
+  try {
+    const data = await chrome.storage.local.get('jobbpiloten_fillSummary')
+    summary = data && data.jobbpiloten_fillSummary
+  } catch (_) { /* storage unavailable — panel stays hidden */ }
+  if (!summary || typeof summary !== 'object') {
+    section.hidden = true
+    return
+  }
+  // A stale summary from a previous job page would mislead — one hour
+  // is well past any real apply session.
+  const age = Date.now() - Number(summary.at || 0)
+  if (!Number.isFinite(age) || age > 60 * 60 * 1000) {
+    section.hidden = true
+    return
+  }
+  const filled = Number(summary.filled) || 0
+  const review = Number(summary.reviewNeeded) || 0
+  const flagged = Array.isArray(summary.flagged) ? summary.flagged : []
+  if (filled === 0 && review === 0 && flagged.length === 0) {
+    section.hidden = true
+    return
+  }
+  title.textContent = `${filled} fält ifyllda, ${review} kräver din granskning`
+  list.innerHTML = ''
+  flagged.forEach((f) => {
+    if (!f || !f.ref) return
+    const li = document.createElement('li')
+    const link = document.createElement('a')
+    link.href = '#'
+    link.textContent = f.label || '(okänt fält)'
+    link.title = f.status === 'manual_required'
+      ? 'Känslig uppgift — JobbPiloten fyller aldrig i personnummer åt dig. Ange värdet själv.'
+      : 'Gå till fältet'
+    link.addEventListener('click', (ev) => {
+      ev.preventDefault()
+      try {
+        chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+          const tab = tabs && tabs[0]
+          if (!tab || !tab.id) return
+          chrome.tabs.sendMessage(tab.id, { type: 'JOBBPILOTEN_FOCUS_FIELD', ref: f.ref }, () => {
+            // Reading lastError clears it — a tab without our content
+            // script is an expected no-op, not a crash.
+            void chrome.runtime.lastError
+            window.close()
+          })
+        })
+      } catch (_) { /* messaging unavailable */ }
+    })
+    li.appendChild(link)
+    list.appendChild(li)
+  })
+  section.hidden = false
+}
+
+function setupFillSummaryListener() {
+  try {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area === 'local' && changes && changes.jobbpiloten_fillSummary) {
+        renderFillSummary()
+      }
+    })
+  } catch (_) { /* older browsers */ }
+  renderFillSummary()
+}
+
 function setupAuthHandshakeReceiver() {
   // Single listener for the lifetime of the popup. The auth window
   // postMessages to window.opener; in some Chrome configs opener is
@@ -3555,6 +3633,8 @@ async function wire() {
   setupAuthHandshakeReceiver()
   // Round-93 — bridge-liveness listener for the diagnostics panel.
   setupBridgeAliveListener()
+  // Round-97 — fill-summary panel ("N fält ifyllda, M kräver …").
+  setupFillSummaryListener()
   // v0.2.1: Koppla från button — only visible when connected. Wired
   // through `disconnect()` above so the UI never spins forever on a
   // hung popup even if the server revoke fails.

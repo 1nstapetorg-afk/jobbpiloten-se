@@ -32,20 +32,17 @@ const PROVIDERS = readFileSync('app/providers.js', 'utf8')
 const MIDDLEWARE = readFileSync('middleware.js', 'utf8')
 const CLERK_CONFIG = readFileSync('lib/clerk-config.js', 'utf8')
 
-test('sign-in page renders Clerk SignIn when configured (not only the demo card)', () => {
-  assert.match(SIGN_IN, /setSignInComponent\(\(\)\s*=>\s*mod\.SignIn\)/, 'must lazy-load Clerk SignIn')
-  assert.match(SIGN_IN, /<SignInComponent/, 'must render <SignInComponent />')
-  // The demo card is a FALLBACK, gated behind the absence of Clerk.
-  assert.match(
-    SIGN_IN,
-    /\?\s*\([\s\S]{0,300}?<SignInComponent[\s\S]{0,600}?\)\s*:\s*\([\s\S]{0,400}?Demo-inloggning/,
-    'demo form must be the else-branch fallback only (Clerk SignIn is the primary branch)',
-  )
+test('sign-in page renders path-routed Clerk SignIn when configured', () => {
+  assert.match(SIGN_IN, /const useClerk = isClerkConfigured\(\)/, 'must choose auth mode synchronously')
+  assert.match(SIGN_IN, /<ClerkSignIn[\s\S]*?path="\/sign-in"[\s\S]*?routing="path"/, 'must render Clerk SignIn at its explicit path')
+  assert.match(SIGN_IN, /\?\s*\([\s\S]{0,250}?<ClerkSignIn[\s\S]{0,700}?\)\s*:\s*\([\s\S]{0,400}?auth\.signIn\.demoTitle/, 'demo form must only render when Clerk is unconfigured')
 })
 
-test('sign-up page renders Clerk SignUp when configured', () => {
-  assert.match(SIGN_UP, /setSignUpComponent\(\(\)\s*=>\s*mod\.SignUp\)/, 'must lazy-load Clerk SignUp')
-  assert.match(SIGN_UP, /<SignUpComponent/, 'must render <SignUpComponent />')
+test('sign-up page renders path-routed Clerk SignUp and never downgrades configured auth to demo', () => {
+  assert.match(SIGN_UP, /const useClerk = isClerkConfigured\(\)/, 'must choose auth mode synchronously')
+  assert.match(SIGN_UP, /<ClerkSignUp[\s\S]*?path="\/sign-up"[\s\S]*?routing="path"/, 'must render Clerk SignUp at its explicit path')
+  assert.match(SIGN_UP, /\?\s*\([\s\S]{0,250}?<ClerkSignUp[\s\S]{0,700}?\)\s*:\s*\([\s\S]{0,400}?auth\.signUp\.demoTitle/, 'demo form must only render when Clerk is unconfigured')
+  assert.match(SIGN_UP, /setDemoSessionCookie\(demoUser\.id\)/, 'demo sign-up must use the shared session-cookie settings')
 })
 
 test('no appearance/flag hides social provider buttons on sign-in/sign-up', () => {

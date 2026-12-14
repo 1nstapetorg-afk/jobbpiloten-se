@@ -229,6 +229,20 @@ const FIELD_TAXONOMY = {
     const s = String(answer).toLowerCase().trim()
     return !['nej', 'ingen', 'inget', 'no', 'none', 'inte', 'pågående'].includes(s)
   },
+  // ---- Round-97 — Swedish recruiter questions ----
+  //
+  // Mirror of lib/field-taxonomy.js RECRUITER_FIELDS. Labels MUST stay
+  // byte-identical to the app-side registry; FILL recognition lives in
+  // content.js FIELD_PATTERNS, this is the question identity.
+  recruiterFields: [
+    { id: 'personal_number', key: 'personalNumber', label: 'Personnummer', type: 'text', sensitive: true, required: false },
+    { id: 'housing_city', key: 'city', label: 'Bostadsort', type: 'text', required: false },
+    { id: 'employment_status', key: 'employmentType', label: 'Nuvarande sysselsättning', type: 'select', options: ['Student', 'Extra', 'Heltid', 'Arbetssökande'], required: true },
+    { id: 'last_employment', key: 'currentJobTitle', label: 'Senaste anställning', type: 'text', required: false },
+    { id: 'availability', key: 'answers.availability', label: 'Tillgänglighet / tillträde', type: 'select', options: ['Omgående', 'Inom 1 vecka', 'Inom 1 månad', 'Enligt överenskommelse'], required: false },
+    { id: 'driving_license', key: 'hasDriversLicense', label: 'Körkort', type: 'select', options: ['Ja', 'Nej'], required: false },
+    { id: 'salary_expectation', key: 'salaryExpectation', label: 'Löneanspråk', type: 'text', required: false },
+  ],
   // ---- Round-84 — Tier-3 (rare, job-specific) fields ----
   //
   // Mirror of lib/field-taxonomy.js RARE_FIELDS (app side source of

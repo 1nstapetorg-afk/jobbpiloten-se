@@ -29,7 +29,7 @@
 //
 // Run via `yarn playwright test tests/e2e/dashboard-jobid-deeplink.spec.js`.
 
-import { test, expect } from './_fixtures/auth'
+import { test, expect, expectHttpError } from './_fixtures/auth'
 
 // UNIQUE jobIds per test so the two tests can't accidentally route
 // each other's mocked responses. Date.now() baked into the id keeps
@@ -147,7 +147,12 @@ test.describe.serial('Dashboard: ?jobId= deep-link from push notifications', () 
     await expect(page.getByText(MOCK_TITLE).first()).toBeVisible({ timeout: 5_000 })
   })
 
-  test('404 path fires the specific Swedish toast + does NOT open the modal', async ({ page }) => {
+  test('404 path fires the specific Swedish toast + does NOT open the modal', async ({ page, context }) => {
+    // The mocked 404 below is the exercised contract (toast copy +
+    // no modal). Declare that exact path + status so the browser's
+    // resource-load console message for it is expected. The query
+    // carries a run-unique id, so the declaration pins the path.
+    expectHttpError(context, { url: '/api/jobs-available', status: 404 })
     await page.route(matchJobId(NOT_FOUND_JOB_ID), async (route) => {
       await route.fulfill({
         status: 404,

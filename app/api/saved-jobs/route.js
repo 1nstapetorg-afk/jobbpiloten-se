@@ -44,8 +44,8 @@ const SavedJobSchema = z.object({
 
 export async function POST(request) {
   try {
-    const auth = await requireAuth(request)
-    if (auth.error) return auth.error
+    const { userId, error } = await requireAuth(request)
+    if (error) return error
     let body
     try {
       body = await request.json()
@@ -73,7 +73,7 @@ export async function POST(request) {
     const db = await getDb()
     const now = new Date()
     const doc = {
-      clerkId: auth.userId,
+      clerkId: userId,
       jobId: safe.jobId,
       title: safe.title,
       company: safe.company,
@@ -92,10 +92,16 @@ export async function POST(request) {
       updatedAt: now,
     }
     // Upsert by (clerkId, jobId) so a duplicate tap doesn't double-save.
+    // `createdAt` must live in $setOnInsert ONLY — listing it in $set as
+    // well makes Mongo reject the write with "Updating the path
+    // 'createdAt' would create a conflict at 'createdAt'", which made
+    // every mobile save fail with a 500.
+    const setPayload = { ...doc, updatedAt: now }
+    delete setPayload.createdAt
     await db.collection('saved_jobs').updateOne(
-      { clerkId: auth.userId, jobId: safe.jobId },
+      { clerkId: userId, jobId: safe.jobId },
       {
-        $set: { ...doc, updatedAt: now },
+        $set: setPayload,
         $setOnInsert: { createdAt: now },
       },
       { upsert: true },
@@ -117,15 +123,15 @@ export async function POST(request) {
 
 export async function DELETE(request) {
   try {
-    const auth = await requireAuth(request)
-    if (auth.error) return auth.error
+    const { userId, error } = await requireAuth(request)
+    if (error) return error
     const { searchParams } = new URL(request.url)
     const jobId = searchParams.get('jobId')
     if (!jobId) {
       return NextResponse.json({ ok: false, error: 'Saknar jobId.' }, { status: 400 })
     }
     const db = await getDb()
-    const result = await db.collection('saved_jobs').deleteOne({ clerkId: auth.userId, jobId })
+    const result = await db.collection('saved_jobs')      .deleteOne({ clerkId: userId, jobId })
     return NextResponse.json({ ok: true, deleted: result.deletedCount > 0 })
   } catch (err) {
     captureError(err, { route: 'saved-jobs DELETE' })
@@ -138,12 +144,12 @@ export async function DELETE(request) {
 
 export async function GET(request) {
   try {
-    const auth = await requireAuth(request)
-    if (auth.error) return auth.error
+    const { userId, error } = await requireAuth(request)
+    if (error) return error
     const db = await getDb()
     const jobs = await db
       .collection('saved_jobs')
-      .find({ clerkId: auth.userId })
+      .find({ clerkId: userId })
       .sort({ savedAt: -1 })
       .limit(100)
       .toArray()

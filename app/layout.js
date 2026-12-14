@@ -3,6 +3,7 @@ import DemoBanner from '@/components/DemoBanner';
 import CookieConsent from '@/components/CookieConsent';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { SITE_URL } from '@/lib/siteConfig';
+import { getRequestLocale } from '@/lib/i18n/server';
 import './globals.css';
 
 // PWA-specific viewport. Next 15 exposes this through `viewport` export so
@@ -14,7 +15,7 @@ export const viewport = {
   initialScale: 1,
   maximumScale: 5,
   viewportFit: 'cover',
-  themeColor: '#f59e0b',
+  themeColor: '#0f172a',
 }
 
 // Round-89 — SEO hardening (landing page). App-wide default metadata
@@ -87,14 +88,27 @@ export const metadata = {
   },
 };
 
-export default function RootLayout({ children }) {
+export default async function RootLayout({ children }) {
+  // i18n — resolve the visitor's language once, server-side, so the SSR
+  // markup and the first client render agree (no flash of the wrong
+  // language). Priority: NEXT_LOCALE cookie (explicit user choice) →
+  // Accept-Language header (browser preference) → Swedish default.
+  // Reading the cookie opts this tree into dynamic rendering, which is
+  // correct for a localized site (pages already hydrate live data).
+  // Shared with the legal pages so every server-rendered surface picks
+  // the same language (see lib/i18n/server.js).
+  const locale = await getRequestLocale();
+
   return (
-    <html lang="sv" suppressHydrationWarning>
+    <html lang={locale} dir="ltr" suppressHydrationWarning>
       <head>
         {/* Tell browser translation extensions not to rewrite our markup (avoids hydration lang/text mismatches) */}
         <meta name="google" content="notranslate" />
-        {/* iOS PWA defaults — status bar tint matches our amber theme so the
-            standalone launch reads as one continuous surface. */}
+        {/* iOS PWA / Capacitor defaults — the status bar tint matches the
+            slate brand surface so a standalone launch reads as one
+            continuous screen. Rounded corners / notches are handled by
+            `viewportFit: 'cover'` plus the safe-area utilities in
+            app/globals.css. */}
         <meta name="apple-mobile-web-app-status-bar-style" content="default" />
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-title" content="JobbPiloten" />
@@ -130,7 +144,7 @@ export default function RootLayout({ children }) {
             Dashboard, Landing etc.) and prevents the duplication that
             Issue #3 of the soft-launch checklist called out. */}
         <TooltipProvider delayDuration={150}>
-          <Providers>
+          <Providers initialLocale={locale}>
             <DemoBanner />
             {children}
             {/* CookieConsent — GDPR banner. Mounted OUTSIDE the

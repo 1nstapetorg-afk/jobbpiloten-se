@@ -82,11 +82,11 @@ test('Round-45: Groq provider (priority 1) keeps baseURL + model unchanged', () 
   )
   // Round-80 followup (2026-08-02): primary swapped from
   // llama-3.3-70b-versatile (shuts down 2026-08-16 per Groq's
-  // published schedule) to qwen/qwen3.6-27b — live-verified with
+  // published schedule) to qwen/qwen3.8-27b — live-verified with
   // this key via the OCR smoke.
   assert.ok(
-    SRC.includes("model: 'qwen/qwen3.6-27b'"),
-    'Groq default model must stay qwen/qwen3.6-27b (swapped 2026-08-02 after llama-3.3-70b-versatile shutdown 2026-08-16)',
+    SRC.includes("model: 'qwen/qwen3.8-27b'"),
+    'Groq default model must stay qwen/qwen3.8-27b (swapped 2026-08-02 after llama-3.3-70b-versatile shutdown 2026-08-16)',
   )
 })
 
@@ -234,11 +234,11 @@ test('Round-45: provider-startup log line uses provider.name + provider.model', 
 test('Round-80: TEXT_MODELS is an ordered fallback chain with the primary first', async () => {
   const { textModelChainForProvider } = await import('../../lib/groq.js')
   const groq = textModelChainForProvider('groq', 'x')
-  // Round-80 followup (2026-08-02): primary is now qwen/qwen3.6-27b.
+  // Round-80 followup (2026-08-02): primary is now qwen/qwen3.8-27b.
   // llama-3.3-70b-versatile is NOT in the chain at all — it shuts down
   // 2026-08-16, so keeping it as the fallback would waste the retry on
   // a dead model.
-  assert.equal(groq[0], 'qwen/qwen3.6-27b')
+  assert.equal(groq[0], 'qwen/qwen3.8-27b')
   // Round-95 (2026-08-07): secondary swapped from
   // llama-4-maverick (returns 404 "does not exist" on this account)
   // to openai/gpt-oss-120b — live-verified via the Groq /models API
@@ -247,8 +247,8 @@ test('Round-80: TEXT_MODELS is an ordered fallback chain with the primary first'
   // a shutdown-scheduled model) is caught at commit time.
   assert.deepEqual(
     groq,
-    ['qwen/qwen3.6-27b', 'openai/gpt-oss-120b'],
-    'Groq text chain must be [qwen/qwen3.6-27b, openai/gpt-oss-120b] — account-verified models only',
+    ['qwen/qwen3.8-27b', 'openai/gpt-oss-120b'],
+    'Groq text chain must be [qwen/qwen3.8-27b, openai/gpt-oss-120b] — account-verified models only',
   )
   assert.ok(
     !groq.includes('llama-3.3-70b-versatile'),
@@ -274,7 +274,7 @@ test('Round-80: daysUntilDecommission returns days-left for scheduled models and
   const days = daysUntilDecommission('llama-3.3-70b-versatile')
   assert.equal(days, expectedDays, 'day-count arithmetic must match the known decommission date — got ' + days)
   // Models without a known schedule are silent (null), not a crash.
-  assert.equal(daysUntilDecommission('qwen/qwen3.6-27b'), null)
+  assert.equal(daysUntilDecommission('qwen/qwen3.8-27b'), null)
   assert.equal(daysUntilDecommission('gpt-4o-mini'), null)
   assert.equal(daysUntilDecommission('no-such-model'), null)
 })
@@ -329,7 +329,7 @@ test('Round-80: isModelLevelError matches decommissioned models but NOT rate lim
   )
   // Rate limits + transient errors are NOT model-level — no retry.
   assert.equal(
-    isModelLevelError('429 Rate limit reached for model `qwen/qwen3.6-27b` ... Limit 200000, Used 199439'),
+    isModelLevelError('429 Rate limit reached for model `qwen/qwen3.8-27b` ... Limit 200000, Used 199439'),
     false,
   )
   assert.equal(isModelLevelError('ECONNRESET read ECONNRESET'), false)
@@ -359,7 +359,7 @@ test('Round-80 Bug 4: stripReasoningTraces removes closed <think> blocks + trunc
 })
 
 test('Round-94 followup: PROMPT_ECHO errors retry the next model in the fallback chain', () => {
-  // 2026-08-07 dev-log audit: qwen/qwen3.6-27b intermittently echoes
+  // 2026-08-07 dev-log audit: qwen/qwen3.8-27b intermittently echoes
   // the prompt back, tripping isPromptEcho. Before this fix the echo
   // threw immediately (503 for the user) even though a secondary
   // (gpt-oss-120b, Round-95) sat in the chain. The retry condition

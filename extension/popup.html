@@ -200,6 +200,17 @@
       <ul class="jp-detected-list" id="jp-detected-list"></ul>
     </section>
 
+    <!-- Round-97 — fill summary. content.js writes
+         `jobbpiloten_fillSummary` at the end of fillAll(); popup.js
+         mirrors "N fält ifyllda, M kräver din granskning" and renders
+         one deep-link per flagged field (click → content script scrolls
+         to + focuses it). Reuses the jp-detected styling on purpose so
+         no new CSS is needed. -->
+    <section class="jp-detected" id="jp-review" hidden data-testid="jp-review">
+      <h3 class="jp-section-title" id="jp-review-title"></h3>
+      <ul class="jp-detected-list" id="jp-review-list"></ul>
+    </section>
+
     <!-- Round-82 — Upptäckt bransch (apply-time detection). Filled by
          popup.js from `jobbpiloten_pageIndustry` (written by
          content.js's detectPageIndustry()). Shown when the content

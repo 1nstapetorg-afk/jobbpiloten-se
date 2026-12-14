@@ -47,6 +47,7 @@ import {
   DEMO_COOKIE_MAX_AGE_SECONDS,
   buildDemoSessionCookieHeader,
   hasDemoSessionCookie,
+  getDemoSessionCookieUserId,
   setDemoSessionCookie,
 } from '../../lib/auth-cookie.js'
 // `isClerkConfigured` is no longer re-exported from `lib/auth-cookie.js`
@@ -240,6 +241,60 @@ test('hasDemoSessionCookie returns false when demoUserId is absent — manual de
   }
   try {
     assert.equal(hasDemoSessionCookie(), false)
+  } finally {
+    if (original !== undefined) globalThis.document = original
+    else delete globalThis.document
+  }
+})
+
+// ----- getDemoSessionCookieUserId (with globalThis.document stub) -----
+
+test('getDemoSessionCookieUserId returns null when document is undefined (SSR) — manual demo-button flow', () => {
+  const original = globalThis.document
+  delete globalThis.document
+  try {
+    assert.equal(getDemoSessionCookieUserId(), null)
+  } finally {
+    if (original !== undefined) globalThis.document = original
+  }
+})
+
+test('getDemoSessionCookieUserId returns the existing demoUserId value — manual demo-button flow', () => {
+  // Locks the demo sign-in behaviour: an existing identity must be
+  // readable so the button can reuse it instead of writing the
+  // fixed fallback id over it.
+  const original = globalThis.document
+  globalThis.document = {
+    get cookie() { return 'foo=bar; demoUserId=pw-user-abc-h42; baz=qux' },
+  }
+  try {
+    assert.equal(getDemoSessionCookieUserId(), 'pw-user-abc-h42')
+  } finally {
+    if (original !== undefined) globalThis.document = original
+    else delete globalThis.document
+  }
+})
+
+test('getDemoSessionCookieUserId returns null when the cookie is absent — manual demo-button flow', () => {
+  const original = globalThis.document
+  globalThis.document = {
+    get cookie() { return 'foo=bar; session=other' },
+  }
+  try {
+    assert.equal(getDemoSessionCookieUserId(), null)
+  } finally {
+    if (original !== undefined) globalThis.document = original
+    else delete globalThis.document
+  }
+})
+
+test('getDemoSessionCookieUserId URL-decodes the stored value — manual demo-button flow', () => {
+  const original = globalThis.document
+  globalThis.document = {
+    get cookie() { return 'demoUserId=user%20with%20spaces' },
+  }
+  try {
+    assert.equal(getDemoSessionCookieUserId(), 'user with spaces')
   } finally {
     if (original !== undefined) globalThis.document = original
     else delete globalThis.document

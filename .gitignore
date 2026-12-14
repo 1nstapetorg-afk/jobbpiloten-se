@@ -3,6 +3,7 @@ node_modules/
 .next/
 out/
 *.lock
+!yarn.lock
 extension/build/
 extension/__lint_await_async_negative_test__.js
 dev-*.log
@@ -22,6 +23,11 @@ playwright-report/
 extension/build-config.json
 # Round-88 — Chrome Web Store upload archive (build artifact)
 extension-v1.0.0.zip
+
+# Android release signing material (never commit)
+keystore.properties
+*.keystore
+*.jks
 
 # Round-89 (P2 #9) — legacy cleanup artefacts (dashboard page backups,
 # full-repo snapshots, session scratch files)

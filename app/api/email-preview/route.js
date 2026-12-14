@@ -100,11 +100,11 @@ export async function POST(request) {
   // Onboarding-friendly auth: Clerk-or-demo cookie. The dashboard
   // /settings / onboarding both use this scheme; the Chrome
   // extension uses opaque tokens in /api/extension/*.
-  const auth = await requireAuth(request)
-  if (auth.error) return auth.error
+  const { userId, error } = await requireAuth(request)
+  if (error) return error
 
   // Rate limit BEFORE any DB work.
-  const rl = checkRateLimit(auth.userId)
+  const rl = checkRateLimit(userId)
   if (!rl.allowed) {
     const retrySec = Math.ceil((rl.retryAfterMs || RATE_LIMIT_WINDOW_MS) / 1000)
     return NextResponse.json(
@@ -156,7 +156,7 @@ export async function POST(request) {
     // OR email set (per tester spec: "treat as complete when basic
     // fields are filled — /settings may have saved them through a
     // different write path").
-    const lookup = await requireCompleteProfile(db, auth.userId)
+    const lookup = await requireCompleteProfile(db, userId)
     if (!lookup.ok) {
       return lookup.error
     }
@@ -165,7 +165,7 @@ export async function POST(request) {
     console.error('[email-preview] DB/profile lookup failed — soft-failing to fallback:', {
       message: dbErr?.message || String(dbErr),
       stack: dbErr?.stack || '(no stack)',
-      userId: auth.userId,
+      userId,
     })
     return NextResponse.json({
       body: fallbackEmailBody({ jobTitle: parsed.data.jobTitle || '', company: parsed.data.company || '' }),
@@ -208,7 +208,7 @@ export async function POST(request) {
   const m = monthKey()
   let currentCount = 0
   try {
-    currentCount = await getCurrentCount(db, auth.userId, m)
+    currentCount = await getCurrentCount(db, userId, m)
   } catch (usageErr) {
     console.error('[email-preview] getCurrentCount failed (degrading to fallback):', usageErr?.message || usageErr)
   }
@@ -248,7 +248,7 @@ export async function POST(request) {
 
     const AI_SOURCES = new Set(['groq', 'openai', 'emergent'])
     if (AI_SOURCES.has(result.source)) {
-      await incrementUsage(db, auth.userId, 1, m)
+      await incrementUsage(db, userId, 1, m)
     }
 
     trackEvent('onboarding_email_preview', {

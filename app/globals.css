@@ -132,4 +132,80 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
+
+  /* ---- Mobile / native-shell (Capacitor) basics -------------------
+     These rules only change behaviour on touch devices, so desktop
+     browsers keep their current rendering.
+
+     `-webkit-text-size-adjust: 100%` stops iOS Safari from inflating
+     text when the device rotates to landscape. `overscroll-behavior:
+     none` removes the rubber-band scroll that makes a Capacitor
+     webview feel like a web page rather than an app. The tap-highlight
+     rule suppresses the grey flash on every button press.
+
+     `env(safe-area-inset-*)` padding keeps content clear of the notch
+     and the Android navigation bar; it resolves to 0px on desktop and
+     on devices without insets, so existing spacing is unchanged. */
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    overscroll-behavior-y: none;
+  }
+  body {
+    -webkit-tap-highlight-color: transparent;
+    min-height: 100dvh;
+  }
+}
+
+@layer utilities {
+  /* App-shell padding for fixed top/bottom bars in the native shell. */
+  .pt-safe {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .px-safe {
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+  }
+  .min-h-screen-safe {
+    min-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  }
+
+  /* Round-98 — opt a light-only surface out of the dark theme.
+   *
+   * /settings is designed light (bg-slate-50 page, white cards). The
+   * landing page supports dark mode via next-themes, so a visitor who
+   * picked dark there arrives at settings with `.dark` on <html>: the
+   * shadcn token consumers (Card, Input, Select, Switch) then resolved
+   * to their dark values INSIDE white cards — dark islands whose muted
+   * surfaces (plan table, selected style preset) turned grey-on-grey.
+   *
+   * Restating the :root values on a subtree pins every token consumer
+   * back to the light palette without touching any component. Lives in
+   * the utilities layer so it also beats the `.dark` overrides in the
+   * base layer. */
+  .scheme-light {
+    --background: 0 0% 100%;
+    --foreground: 222.2 84% 4.9%;
+    --card: 0 0% 100%;
+    --card-foreground: 222.2 84% 4.9%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 222.2 84% 4.9%;
+    --primary: 222.2 47.4% 11.2%;
+    --primary-foreground: 210 40% 98%;
+    --secondary: 210 40% 96.1%;
+    --secondary-foreground: 222.2 47.4% 11.2%;
+    --muted: 210 40% 96.1%;
+    --muted-foreground: 215.4 16.3% 46.9%;
+    --accent: 210 40% 96.1%;
+    --accent-foreground: 222.2 47.4% 11.2%;
+    --destructive: 0 84.2% 60.2%;
+    --destructive-foreground: 210 40% 98%;
+    --border: 214.3 31.8% 91.4%;
+    --input: 214.3 31.8% 91.4%;
+    --ring: 222.2 84% 4.9%;
+    color-scheme: light;
+  }
 }

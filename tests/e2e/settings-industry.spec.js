@@ -1,4 +1,5 @@
 import { test, expect } from './_fixtures/auth'
+import { openSettingsSection } from './_helpers/settingsSections'
 
 /**
  * Round-84 — E2E spec for the /settings structured industry form.
@@ -22,6 +23,7 @@ import { test, expect } from './_fixtures/auth'
 
 test('settings: picking lager + answering structured questions persists industryFields', async ({ page }) => {
   await page.goto('/settings')
+  await openSettingsSection(page, 'autofill')
 
   await page.waitForSelector('[data-testid="settings-fullName"]', { state: 'visible', timeout: 20_000 })
 
@@ -66,6 +68,7 @@ test('settings: picking lager + answering structured questions persists industry
 
 test('settings: switching industry wipes stale structured answers before save', async ({ page }) => {
   await page.goto('/settings')
+  await openSettingsSection(page, 'autofill')
 
   await page.waitForSelector('[data-testid="settings-fullName"]', { state: 'visible', timeout: 20_000 })
 

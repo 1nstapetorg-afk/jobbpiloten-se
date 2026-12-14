@@ -24,6 +24,38 @@
 import { test as base, expect } from '@playwright/test'
 import { test as demoTest, expect as demoExpect } from './_fixtures/auth'
 import { apiFetch } from './_helpers/apiFetch'
+import { loadServerEnv } from './_helpers/serverEnv'
+// Mode-aware contract (Round-99). The 401 message is decided by the
+// SERVER's auth mode, so the spec must branch on the same source of
+// truth the route reads — lib/clerk-config.js#isClerkConfiguredServer
+// (BOTH keys present + real). Before this, the spec hard-coded the
+// demo-mode phrase and failed on any .env carrying real Clerk keys,
+// which is exactly the local dev setup. Both documented branches stay
+// asserted: English "Unauthorized" under Clerk, Swedish
+// "Unauthorized — logga in i demoläge" under demo mode.
+import { isClerkConfiguredServer } from '../../lib/clerk-config.js'
+// The runner does not read .env; the SERVER does. Hydrate the same
+// variables before asking lib/clerk-config.js which mode is active.
+// (Called after the imports — module bindings are hoisted, and the
+// check itself only runs inside the test bodies.)
+loadServerEnv()
+
+/**
+ * Assert the 401 message for the ACTIVE auth mode. The routes' contract
+ * (lib/auth.js#requireAuth) is: Clerk mode → exactly "Unauthorized"
+ * (Clerk hosts its own sign-in UI), demo mode → the Swedish demo phrase
+ * the demo login form greps for to render its inline button. Both
+ * branches assert the exact documented string for their mode — neither
+ * is weakened to a substring match on the wrong-mode text.
+ */
+function expectAuthErrorMessage(res) {
+  expect(typeof res.body?.error).toBe('string')
+  if (isClerkConfiguredServer()) {
+    expect(res.body.error).toBe('Unauthorized')
+  } else {
+    expect(res.body.error).toContain('logga in i demoläge')
+  }
+}
 
 // ---------- Demo-mode (with seeded demoUserId cookie) ----------
 // The _fixtures/auth test fixtures seeds `demoUserId=demo-user-001` on
@@ -73,16 +105,16 @@ base.describe('requireAuth — unauthenticated (no cookies)', () => {
     if (ctx) await ctx.close()
   })
 
-  base('GET /api/profile returns 401 with Swedish demo-mode message', async () => {
+  base('GET /api/profile returns 401 with the mode-specific message', async () => {
     const res = await apiFetch(page, '/api/profile')
     expect(res.status).toBe(401)
-    expect(typeof res.body?.error).toBe('string')
-    // The exact Swedish phrase the demo login form greps for to render
-    // the inline demo button. Drift here breaks the demo UX.
-    expect(res.body.error).toContain('logga in i demoläge')
+    // Clerk mode → "Unauthorized"; demo mode → the exact Swedish phrase
+    // the demo login form greps for to render the inline demo button.
+    // Drift in either branch breaks a documented UX contract.
+    expectAuthErrorMessage(res)
   })
 
-  base('GET /api/applications returns 401 with Swedish demo-mode message', async () => {
+  base('GET /api/applications returns 401 with the mode-specific message', async () => {
     // Same exact-phrase contract as /api/profile — both flow through
     // requireAuth's demo branch via app/api/[[...path]]/route.js. The
     // dashboard hits this endpoint on every load and depends on the
@@ -94,8 +126,9 @@ base.describe('requireAuth — unauthenticated (no cookies)', () => {
     // /onboarding instead of /sign-in, breaking the re-sign-in UX.
     const res = await apiFetch(page, '/api/applications')
     expect(res.status).toBe(401)
-    expect(typeof res.body?.error).toBe('string')
-    expect(res.body.error).toContain('logga in i demoläge')
+    // Same mode-aware contract as /api/profile — both flow through
+    // requireAuth's demo branch via app/api/[[...path]]/route.js.
+    expectAuthErrorMessage(res)
   })
 
   base('POST /api/extension/token returns 401 with "Inte inloggad" message', async () => {

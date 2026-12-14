@@ -1,4 +1,5 @@
-import { test, expect } from './_fixtures/auth'
+import { test, expect, expectHttpError } from './_fixtures/auth'
+import { openSettingsSection } from './_helpers/settingsSections'
 import { PDFDocument, StandardFonts } from 'pdf-lib'
 
 /**
@@ -63,6 +64,7 @@ test.describe.serial('Settings: CV upload', () => {
 
   test('dropzone is visible when no CV is uploaded', async ({ page }) => {
     await page.goto('/settings')
+    await openSettingsSection(page, 'career')
     await page.waitForSelector('[data-testid="settings-cv-dropzone"]', {
       state: 'visible',
       timeout: 20_000,
@@ -74,6 +76,7 @@ test.describe.serial('Settings: CV upload', () => {
 
   test('uploading a text PDF parses server-side, shows the file card and the success line', async ({ page }) => {
     await page.goto('/settings')
+    await openSettingsSection(page, 'career')
     await page.waitForSelector('[data-testid="settings-cv-dropzone"]', {
       state: 'visible',
       timeout: 20_000,
@@ -106,7 +109,11 @@ test.describe.serial('Settings: CV upload', () => {
     ).toBeVisible({ timeout: 10_000 })
   })
 
-  test('tiny empty PDF: 400 TINY_PDF surfaces a clear Swedish error (Round-58 heuristic)', async ({ page }) => {
+  test('tiny empty PDF: 400 TINY_PDF surfaces a clear Swedish error (Round-58 heuristic)', async ({ page, context }) => {
+    // The 400 + TINY_PDF is provoked on purpose and asserted below
+    // ("för liten eller tom" alert, no file card, no empty-hint, no
+    // success line). Declare exactly that response.
+    expectHttpError(context, { url: '/api/upload-cv', status: 400 })
     // Round-84 fix: the "trim-empty → 200 OK + empty-hint banner"
     // contract predates the Round-58 / Bug 3 TINY_PDF heuristic. A
     // sub-8KB PDF with < MIN_VALID_CV_TEXT_CHARS (50) extracted chars
@@ -114,6 +121,7 @@ test.describe.serial('Settings: CV upload', () => {
     // eller tom") — the UI shows the red settings-cv-error alert, and
     // NO file card / empty-hint banner / success line renders.
     await page.goto('/settings')
+    await openSettingsSection(page, 'career')
     await page.waitForSelector('[data-testid="settings-cv-dropzone"]', {
       state: 'visible',
       timeout: 20_000,
@@ -134,6 +142,7 @@ test.describe.serial('Settings: CV upload', () => {
 
   test('invalid extension shows the in-section alert and keeps the dropzone', async ({ page }) => {
     await page.goto('/settings')
+    await openSettingsSection(page, 'career')
     await page.waitForSelector('[data-testid="settings-cv-dropzone"]', {
       state: 'visible',
       timeout: 20_000,
@@ -159,6 +168,7 @@ test.describe.serial('Settings: CV upload', () => {
 
   test('remove button clears the file and returns to the dropzone', async ({ page }) => {
     await page.goto('/settings')
+    await openSettingsSection(page, 'career')
     await page.waitForSelector('[data-testid="settings-cv-dropzone"]', {
       state: 'visible',
       timeout: 20_000,

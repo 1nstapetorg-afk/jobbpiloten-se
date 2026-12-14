@@ -10,7 +10,7 @@
  */
 
 import { useEffect, useState } from 'react';
-import { useDemoUser } from '@/app/providers';
+import { useDemoUser, useClerkUserState } from '@/app/providers';
 import { isClerkConfiguredClient } from '@/lib/clerk-config';
 
 // Client-side check for Clerk configuration. The canonical
@@ -33,8 +33,16 @@ const FORCE_DEMO_KEY = 'jobbpiloten_forceDemo'
 export function useUser() {
   const isConfigured = isClerkConfigured();
   const demo = useDemoUser();
+  // Clerk's session, published by <ClerkAuthBridge /> in app/providers.js
+  // while <ClerkProvider /> is mounted. Reading a context value is legal
+  // anywhere; the previous implementation called Clerk's `useUser()`
+  // inside a dynamic-import callback, which is not a valid hook call —
+  // React threw, the catch below swallowed it, and Clerk users were
+  // reported as signed-out on the client (the post-sign-up screen then
+  // never left its loading state because `user` stayed null while the
+  // server still 401'd the protected APIs).
+  const clerkUser = useClerkUserState();
 
-  const [clerkUser, setClerkUser] = useState({ user: null, isLoaded: false, isSignedIn: false });
   const [forceDemoUser, setForceDemoUser] = useState(() => {
     if (process.env.NODE_ENV === 'production') return null;
     if (typeof window === 'undefined') return null;
@@ -72,27 +80,6 @@ export function useUser() {
       window.removeEventListener('storage', sync);
     };
   }, []);
-
-  useEffect(() => {
-    if (!isConfigured) return;
-
-    let cancelled = false;
-    // Dynamic import to avoid crash when Clerk module fails
-    import('@clerk/nextjs').then(mod => {
-      if (cancelled) return;
-      try {
-        const result = mod.useUser();
-        setClerkUser(result);
-      } catch (e) {
-        // Clerk hook threw (e.g. no ClerkProvider) — use demo fallback
-        if (!cancelled) setClerkUser({ user: null, isLoaded: true, isSignedIn: false });
-      }
-    }).catch(() => {
-      if (!cancelled) setClerkUser({ user: null, isLoaded: true, isSignedIn: false });
-    });
-
-    return () => { cancelled = true; };
-  }, [isConfigured]);
 
   if (!isConfigured) return demo;
 

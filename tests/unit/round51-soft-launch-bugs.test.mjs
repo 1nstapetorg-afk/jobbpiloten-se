@@ -214,16 +214,12 @@ test('Round-51: app/dashboard/page.js Dagens jobb card must use composite key `$
   // cleaner than de-duping the underlying job array (which would
   // drop legitimate cross-postings).
   //
-  // The Dagens jobb section is anchored by the unique 'Dagens jobb'
-  // header text that appears within ~30 lines before the composite
-  // key. We slice the file from that anchor forward and assert the
-  // pattern is present in the slice.
-  const dagensIdx = DASHBOARD_SRC.indexOf('Dagens jobb')
-  assert.ok(dagensIdx > 0, 'Dagens jobb anchor must exist in dashboard/page.js')
-  // Slice from Dagens jobb to Fler matchningar (the next anchor) so
-  // the test only matches the Dagens jobb render site.
-  const flerIdx = DASHBOARD_SRC.indexOf('Fler matchningar', dagensIdx)
-  const endIdx = flerIdx > 0 ? flerIdx : dagensIdx + 2_000
+  // The Dagens jobb section is anchored by its visible heading (the
+  // text remains intentionally Swedish), then bounded by the next list.
+  const dagensIdx = DASHBOARD_SRC.indexOf('\n                        Dagens jobb\n')
+  assert.ok(dagensIdx > 0, 'Dagens jobb heading must exist in dashboard/page.js')
+  const flerIdx = DASHBOARD_SRC.indexOf('data-testid="more-matches-list"', dagensIdx)
+  const endIdx = flerIdx > 0 ? flerIdx : dagensIdx + 4_000
   const slice = DASHBOARD_SRC.slice(dagensIdx, endIdx)
   const matches = slice.match(COMPOSITE_KEY_PATTERN) || []
   assert.ok(
@@ -233,14 +229,13 @@ test('Round-51: app/dashboard/page.js Dagens jobb card must use composite key `$
 })
 
 test('Round-51: app/dashboard/page.js Fler matchningar list must use the same composite key', () => {
-  // The "Fler matchningar" cards use the same data set, so the
-  // composite-key fix must apply to BOTH render sites — otherwise
-  // a future refactor that consolidates the two lists would
-  // silently break the regression net.
-  const flerIdx = DASHBOARD_SRC.indexOf('Fler matchningar')
-  assert.ok(flerIdx > 0, 'Fler matchningar anchor must exist in dashboard/page.js')
-  // Slice from Fler matchningar to end-of-file. The list is the
-  // last .map() on availableJobs in the file.
+  // The additional jobs use the same data set, so the composite-key
+  // fix must apply to BOTH render sites. Anchor on a stable testid,
+  // not the localized heading copy.
+  const flerIdx = DASHBOARD_SRC.indexOf('data-testid="more-matches-list"')
+  assert.ok(flerIdx > 0, 'more-matches-list testid must exist in dashboard/page.js')
+  // Slice from the more-matches list to end-of-file. This is the last
+  // .map() on availableJobs in the file.
   const slice = DASHBOARD_SRC.slice(flerIdx)
   const matches = slice.match(COMPOSITE_KEY_PATTERN) || []
   assert.ok(
@@ -258,9 +253,9 @@ test('Round-51: dashboard/page.js must NOT have any plain key={job.id} in the tw
   // check that NO line in either slice contains plain `key={job.id}`
   // (a key whose value is just `job.id` without the surrounding
   // template literal).
-  const dagensIdx = DASHBOARD_SRC.indexOf('Dagens jobb')
-  const flerIdx = DASHBOARD_SRC.indexOf('Fler matchningar', dagensIdx)
-  const endIdx = flerIdx > 0 ? flerIdx : dagensIdx + 2_000
+  const dagensIdx = DASHBOARD_SRC.indexOf('\n                        Dagens jobb\n')
+  const flerIdx = DASHBOARD_SRC.indexOf('data-testid="more-matches-list"', dagensIdx)
+  const endIdx = flerIdx > 0 ? flerIdx : dagensIdx + 4_000
   const dagensSlice = DASHBOARD_SRC.slice(dagensIdx, endIdx)
   const flerSlice = DASHBOARD_SRC.slice(flerIdx)
   // Match: `key={job.id}` — exactly. NOT `key={`${job.source`-${job.id}`}`

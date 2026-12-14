@@ -30,8 +30,8 @@ export const dynamic = 'force-dynamic'
 
 export async function PUT(request, { params }) {
   try {
-    const auth = await requireAuth(request)
-    if (auth.error) return auth.error
+    const { userId, error } = await requireAuth(request)
+    if (error) return error
     const id = String(params?.id || '').trim()
     if (!id) {
       return NextResponse.json({ ok: false, error: 'Saknar id i URL.' }, { status: 400 })
@@ -52,7 +52,7 @@ export async function PUT(request, { params }) {
       )
     }
     const db = await getDb()
-    const doc = await upsertSavedAnswer(db, auth.userId, parsed.data)
+    const doc = await upsertSavedAnswer(db, userId, parsed.data)
     trackEvent('saved_answer_updated', {
       id,
       field: doc.field,

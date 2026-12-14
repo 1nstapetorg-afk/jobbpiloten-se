@@ -103,10 +103,17 @@ test.describe('Extension auth handshake — /extension-auth bridge page', () => 
       } catch (_) {}
     })
     await page.reload()
-    // The bridge now shows the SIGN_IN block (no Clerk, so demo UI).
-    await expect(page.locator('[data-testid="ea-signin-demo"]')).toBeVisible({
-      timeout: 10_000,
-    })
+    // The bridge now shows the SIGN_IN block. Which surface that is
+    // depends on the auth mode (both are documented branches):
+    //   • Clerk configured → <data-testid="ea-signin"> with Clerk's
+    //     widget PLUS the demo button (non-production only), because
+    //     the local/soft-launch .env carries real keys;
+    //   • demo mode (no keys) → <data-testid="ea-signin-demo">.
+    // The demo-button click below is valid in BOTH branches, so the
+    // spec asserts the sign-in state instead of one mode's testid.
+    await expect(
+      page.locator('[data-testid="ea-signin"], [data-testid="ea-signin-demo"]'),
+    ).toBeVisible({ timeout: 10_000 })
     // Click the demo sign-in button — it sets localStorage.demoUser
     // and reloads. After reload, useUser() returns the demo user and
     // the bridge enters the minting → delivering → done phases.

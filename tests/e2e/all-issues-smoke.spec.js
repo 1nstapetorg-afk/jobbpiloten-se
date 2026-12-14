@@ -1,4 +1,5 @@
-import { test, expect } from './_fixtures/auth'
+import { test, expect, expectHttpError } from './_fixtures/auth'
+import { openSettingsSection } from './_helpers/settingsSections'
 import { PDFDocument, StandardFonts } from 'pdf-lib'
 
 /**
@@ -147,6 +148,7 @@ test.describe.serial('All-issues smoke spec', () => {
 
   test('valid text PDF upload: 200 OK + success line + file card renders', async ({ page }) => {
     await page.goto('/settings')
+    await openSettingsSection(page, 'career')
     await page.waitForSelector('[data-testid="settings-cv-dropzone"]', { timeout: 20_000 })
     const bytes = await makeTextPdf('CV smoke fixture Stockholm')
     await page.setInputFiles('[data-testid="settings-cv-fileinput"]', {
@@ -159,8 +161,12 @@ test.describe.serial('All-issues smoke spec', () => {
     await expect(page.locator('[data-testid="settings-cv-success"]')).toContainText('tecken hittades')
   })
 
-  test('wrong magic bytes: server categorises with specific Swedish 400', async ({ page }) => {
+  test('wrong magic bytes: server categorises with specific Swedish 400', async ({ page, context }) => {
+    // The 400 is provoked on purpose and asserted below (error alert
+    // + "inte en giltig PDF"). Declare that exact response only.
+    expectHttpError(context, { url: '/api/upload-cv', status: 400 })
     await page.goto('/settings')
+    await openSettingsSection(page, 'career')
     await page.waitForSelector('[data-testid="settings-cv-dropzone"]', { timeout: 20_000 })
     // Bytes 0..2 are "Hel" — not the %PDF- signature.
     await page.setInputFiles('[data-testid="settings-cv-fileinput"]', {
@@ -172,7 +178,11 @@ test.describe.serial('All-issues smoke spec', () => {
     await expect(page.locator('[data-testid="settings-cv-error"]')).toContainText('inte en giltig PDF')
   })
 
-  test('tiny empty PDF: 400 TINY_PDF (Round-58 heuristic supersedes the old empty-hint 200 contract)', async ({ page }) => {
+  test('tiny empty PDF: 400 TINY_PDF (Round-58 heuristic supersedes the old empty-hint 200 contract)', async ({ page, context }) => {
+    // The 400 + TINY_PDF is provoked on purpose and asserted below
+    // ("för liten eller tom" alert, no file card, no empty-hint).
+    // Declare exactly that response.
+    expectHttpError(context, { url: '/api/upload-cv', status: 400 })
     // Round-84 fix: this test's original contract ("empty page → 200 +
     // cvText='' + empty-hint banner") predates the Round-58 / Bug 3
     // TINY_PDF heuristic. A sub-8KB PDF with < MIN_VALID_CV_TEXT_CHARS
@@ -184,6 +194,7 @@ test.describe.serial('All-issues smoke spec', () => {
     // clear the size gate (see the image-only 400 branch in
     // app/api/upload-cv/route.js).
     await page.goto('/settings')
+    await openSettingsSection(page, 'career')
     await page.waitForSelector('[data-testid="settings-cv-dropzone"]', { timeout: 20_000 })
     const bytes = await makeImageOnlyPdf()
     await page.setInputFiles('[data-testid="settings-cv-fileinput"]', {

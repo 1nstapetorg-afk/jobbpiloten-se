@@ -76,13 +76,13 @@ test('Count hint is inside the availableJobs.length > 0 guard (not just somewher
   )
 })
 
-test('Hint text appends "— alla hämtade" when serverHasMore is false', () => {
-  // UX upgrade so the user knows pagination ended, not that the
-  // count "disappeared". Lock the suffix is present.
+test('Hint text localizes the visible-job count and all-fetched suffix', () => {
+  // The count remains visible after pagination ends; both the number
+  // and the end-of-results copy are translated through the dashboard locale.
   assert.match(
     DASHBOARD,
-    /Visar\s*\{availableJobs\.length\}\s*jobb\s*just\s*nu\{serverHasMore\s*\?\s*''\s*:\s*['"]\s*—\s*alla\s*hämtade['"]\s*\}/,
-    'hint must append "— alla hämtade" when serverHasMore is false',
+    /t\('dashboard\.nowShowing',\s*\{\s*n:\s*availableJobs\.length\s*\}\).{0,120}t\('dashboard\.allFetched'\)/,
+    'hint must localize the visible count and append the translated all-fetched suffix',
   )
 })
 

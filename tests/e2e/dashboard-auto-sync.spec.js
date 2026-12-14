@@ -117,15 +117,17 @@ test.describe('Dashboard: auto-sync fires on mount (BUG A fix)', () => {
     //    landing in the polling queue. A constant 5s sleep would
     //    be either flaky (too short on cold-start) or slow.
     const expectedOrigin = new URL(page.url()).origin
+    // Round-99: poll on the ACTUAL contract (≥1 JOBBPILOTEN_AUTH_SYNC).
+    // The previous poll compared against `expect.any(Number)`
+    // placeholders, which matched on the very first tick with all
+    // zeros — so the poll never waited for the mint round-trip and the
+    // snapshot below raced the postMessage (observed as a consistent
+    // "0 messages" failure once the token route had a cold compile).
     await expect
       .poll(
         async () => {
           const msgs = await page.evaluate(() => window.__capturedAutoSyncMessages || [])
-          return {
-            total: msgs.length,
-            auth: msgs.filter((m) => m.type === 'JOBBPILOTEN_AUTH_SYNC').length,
-            setUrl: msgs.filter((m) => m.type === 'JOBBPILOTEN_SET_DASHBOARD_URL').length,
-          }
+          return msgs.filter((m) => m.type === 'JOBBPILOTEN_AUTH_SYNC').length
         },
         {
           // 30s: covers the first-compile of /api/extension/token
@@ -136,16 +138,7 @@ test.describe('Dashboard: auto-sync fires on mount (BUG A fix)', () => {
             'dashboard auto-sync should fire JOBBPILOTEN_AUTH_SYNC on mount without manual click (BUG A fix verification)',
         },
       )
-      // Round-84 fix: `expect.toBeGreaterThanOrEqual(1)` is not a
-      // nested asymmetric matcher through the re-exported fixture
-      // `expect` — it threw TypeError. The >=1 contract is asserted
-      // directly in step 6 below (authMessages.length >= 1), so a
-      // plain number placeholder suffices here.
-      .toEqual({
-        total: expect.any(Number),
-        auth: expect.any(Number),
-        setUrl: expect.any(Number),
-      })
+      .toBeGreaterThanOrEqual(1)
 
 
     // 6. Snapshot the captured messages and assert the AUTH_SYNC

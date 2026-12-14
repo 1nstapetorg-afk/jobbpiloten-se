@@ -26,7 +26,7 @@ Aktivitetsrapport PDF for Arbetsförmedlingen included.
 | Toasts | Sonner (`richColors position="top-right"`) inside `next-themes` ThemeProvider |
 | Auth | Clerk 6 (with demo fallback when keys are placeholder) |
 | Payments | Stripe (test mode only — verified no `sk_live_` / `pk_live_` anywhere) |
-| AI | Groq (`qwen/qwen3.6-27b` — 2026-08-02 swap, llama-3.3-70b-versatile shuts down 2026-08-16) |
+| AI | Groq (`qwen/qwen3.8-27b` — 2026-08-02 swap, llama-3.3-70b-versatile shuts down 2026-08-16) |
 | PDF | pdf-lib |
 | Push | `web-push` + VAPID, custom service worker at `public/service-worker.js` |
 | Cron | Vercel Cron via `vercel.json` — twice-daily (`0 7 * * *` + `0 13 * * *` UTC = 09:00 + 15:00 Stockholm time during CEST) |
@@ -442,7 +442,7 @@ modules:
   image as a base64 data-URL to the SAME provider chain as every
   other LLM call (`getProviderInfo()` in `lib/groq.js`: GROQ →
   OPENAI → EMERGENT → OPENROUTER), mapping each provider's text
-  model to a vision-capable model (groq → `qwen/qwen3.6-27b`,
+  model to a vision-capable model (groq → `qwen/qwen3.8-27b`,
   openai/emergent → `gpt-4o-mini`, openrouter → `claude-3.5-sonnet`).
   NOTE (2026-08-02): the original `llama-3.2-90b-vision-preview` was
   DECOMMISSIONED by Groq on 2025-04-14 — requests 400'd, breaking

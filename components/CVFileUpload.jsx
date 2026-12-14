@@ -8,6 +8,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { useI18n } from '@/components/LanguageProvider'
 
 // Mirror app/api/upload-cv/route.js so the UI rejects oversized files
 // before the network round-trip. Hoisted to module scope so allocating
@@ -24,7 +25,7 @@ function fmtDate(d) {
   if (!d) return '—'
   const x = new Date(d)
   if (Number.isNaN(x.getTime())) return '—'
-  return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`
+  return `${x.getUTCFullYear()}-${String(x.getUTCMonth() + 1).padStart(2, '0')}-${String(x.getUTCDate()).padStart(2, '0')}`
 }
 
 /**
@@ -59,6 +60,7 @@ function fmtDate(d) {
  * the only signal there).
  */
 export default function CVFileUpload({ profile, onChanged, onFallbackRequired }) {
+  const { t, locale } = useI18n()
   const fileInputRef = useRef(null)
   // Tracks the in-flight XHR so the rapid double-upload race (user
   // drops file A then immediately drops file B) cancels A's XHR
@@ -210,7 +212,7 @@ export default function CVFileUpload({ profile, onChanged, onFallbackRequired })
         // Pre-empted by newer upload — not a real network error.
         resolve({ status: 0, json: { __superseded: true } })
       } else {
-        reject(new Error('Nätverksfel — kunde inte nå servern. Försök igen.'))
+        reject(new Error(t('cv.networkError')))
       }
     })
     xhr.addEventListener('abort', () => {
@@ -219,7 +221,7 @@ export default function CVFileUpload({ profile, onChanged, onFallbackRequired })
         // Pre-empted by newer upload — not a user-initiated cancel.
         resolve({ status: 0, json: { __superseded: true } })
       } else {
-        reject(new Error('Uppladdningen avbröts.'))
+        reject(new Error(t('cv.aborted')))
       }
     })
     const fd = new FormData()
@@ -244,7 +246,7 @@ export default function CVFileUpload({ profile, onChanged, onFallbackRequired })
     setExtractDraft(null)
     const ext = String(file.name).split('.').pop()?.toLowerCase() || ''
     if (!CV_ACCEPTED_EXTS.includes(ext)) {
-      setError('Endast PDF, DOCX och bilder (PNG/JPG/WebP) stöds.')
+      setError(t('cv.unsupportedType'))
       return
     }
     if (file.size > CV_MAX_FILE_BYTES) {
@@ -316,9 +318,9 @@ export default function CVFileUpload({ profile, onChanged, onFallbackRequired })
         toast.success(
           needsFallback
             ? isSoftFailure
-              ? 'CV uppladdad — men texten kunde inte tolkas. Skriv en kort sammanfattning manuellt nedan.'
-              : 'CV uppladdad — men texten kunde inte tolkas (skannad bild?)'
-            : `✓ CV lästes in — ${charCount.toLocaleString('sv-SE')} tecken hittades`,
+              ? t('cv.softFailureLong')
+              : t('cv.softFailureShort')
+            : t('cv.charsFound', { n: charCount.toLocaleString(locale) }),
         )
         // Bug-3 fix (2026-07-17): when GROQ/OPENAI/EMERGENT keys
         // are all absent in the server env, the upload-CV route
@@ -361,7 +363,7 @@ export default function CVFileUpload({ profile, onChanged, onFallbackRequired })
           })
         }
       } else {
-        const msg = json.error || `Servern returnerade ${status}`
+        const msg = json.error || t('cv.serverError', { status })
         setError(msg)
         toast.error(msg)
         requestAnimationFrame(() => {
@@ -371,7 +373,7 @@ export default function CVFileUpload({ profile, onChanged, onFallbackRequired })
     } catch (err) {
       setUploading(false)
       setUploadProgress(0)
-      const msg = err?.message || 'Uppladdningen misslyckades.'
+      const msg = err?.message || t('cv.uploadFailed')
       setError(msg)
       toast.error(msg)
       requestAnimationFrame(() => {
@@ -403,12 +405,12 @@ export default function CVFileUpload({ profile, onChanged, onFallbackRequired })
       })
       const json = await res.json().catch(() => ({}))
       if (!res.ok || !json.ok) {
-        const msg = json.error || 'Kunde inte ta bort filen.'
+        const msg = json.error || t('cv.removeFailed')
         setError(msg)
         toast.error(msg)
         return
       }
-      toast.success('CV borttaget')
+      toast.success(t('cv.removed'))
       setExpanded(false)
       // Round-47 — clear the optimistic char count so a future
       // upload starts fresh (without latent stale state from a
@@ -419,7 +421,7 @@ export default function CVFileUpload({ profile, onChanged, onFallbackRequired })
       setExtractDraft(null)
       onChanged?.()
     } catch (err) {
-      const msg = 'Något gick fel: ' + err.message
+      const msg = t('common.errorGeneric', { msg: err.message })
       setError(msg)
       toast.error(msg)
     }
@@ -492,17 +494,17 @@ export default function CVFileUpload({ profile, onChanged, onFallbackRequired })
       })
       const json = await res.json().catch(() => ({}))
       if (!res.ok || !json.ok) {
-        toast.error(json.error || 'Kunde inte spara uppgifterna.')
+        toast.error(json.error || t('cv.saveFailed'))
         return
       }
-      toast.success('Profiluppgifter sparade från CV:t ✓')
+      toast.success(t('cv.saved'))
       // Collapse the panel — the parent's refetch (onChanged) picks
       // up the freshly saved skills/education/summary.
       setAiExtracted(null)
       setExtractDraft(null)
       onChanged?.()
     } catch (err) {
-      toast.error('Något gick fel: ' + (err?.message || 'försök igen'))
+      toast.error(t('common.errorGeneric', { msg: err?.message || t('common.retry') }))
     } finally {
       setSavingExtract(false)
     }
@@ -551,7 +553,7 @@ export default function CVFileUpload({ profile, onChanged, onFallbackRequired })
             <div className="space-y-3" data-testid="settings-cv-progress">
               <div className="flex items-center gap-2 justify-center text-sm font-medium text-slate-700">
                 <Loader2 className="w-4 h-4 animate-spin text-amber-500" />
-                Laddar upp din CV…
+                {t('cv.uploadOngoing')}
               </div>
               <div
                 className="w-full h-2 bg-slate-200 rounded-full overflow-hidden"
@@ -559,7 +561,7 @@ export default function CVFileUpload({ profile, onChanged, onFallbackRequired })
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={uploadProgress}
-                aria-label="Uppladdning av CV"
+                aria-label={t('cv.uploadProgressAria')}
               >
                 <div
                   className="h-full bg-gradient-to-r from-amber-400 to-orange-500 transition-[width] duration-150 ease-out"
@@ -574,15 +576,13 @@ export default function CVFileUpload({ profile, onChanged, onFallbackRequired })
                 <FileUp className="w-6 h-6 text-amber-600" />
               </div>
               <p className="text-sm font-medium text-slate-800">
-                {dragging
-                  ? 'Släpp filen här'
-                  : 'Dra och släpp ditt CV här, eller klicka för att välja fil'}
+                {dragging ? t('cv.dropActive') : t('cv.dropHint')}
               </p>
               <div className="flex items-center justify-center gap-2 mt-2">
                 <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold tracking-wide bg-white border border-slate-200 text-slate-600">
-                  PDF, DOCX, Bild
+                  {t('cv.formats')}
                 </span>
-                <span className="text-[11px] text-slate-500">Max 5 MB</span>
+                <span className="text-[11px] text-slate-500">{t('cv.maxSize')}</span>
               </div>
             </>
           )}
@@ -596,7 +596,7 @@ export default function CVFileUpload({ profile, onChanged, onFallbackRequired })
               data-testid="settings-cv-drop-overlay"
             >
               <span className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-amber-500 text-white text-sm font-semibold shadow-lg">
-                <FileUp className="w-4 h-4" /> Släpp här
+                <FileUp className="w-4 h-4" /> {t('cv.dropNow')}
               </span>
             </div>
           )}
@@ -618,7 +618,7 @@ export default function CVFileUpload({ profile, onChanged, onFallbackRequired })
               <div className="space-y-1.5 mb-2" data-testid="settings-cv-progress-filecard">
                 <div className="flex items-center gap-2 text-xs text-slate-600">
                   <Loader2 className="w-3 h-3 animate-spin text-amber-500" />
-                  Laddar upp ersättaren…
+                  {t('cv.replacing')}
                   <span className="ml-auto tabular-nums">{uploadProgress}%</span>
                 </div>
                 <div
@@ -649,8 +649,8 @@ export default function CVFileUpload({ profile, onChanged, onFallbackRequired })
             </div>
             <p className="text-[11px] text-slate-500 mt-0.5">
               {profile?.cvUploadedAt
-                ? `Uppladdad ${fmtDate(profile.cvUploadedAt)}`
-                : 'Uppladdad'}
+                ? t('cv.uploadedAt', { date: fmtDate(profile.cvUploadedAt) })
+                : t('cv.uploaded')}
             </p>
             {/* Success indicator — renders below the date only when
                 cvText has been populated. Empty-text edge case is
@@ -667,7 +667,7 @@ export default function CVFileUpload({ profile, onChanged, onFallbackRequired })
                 data-testid="settings-cv-success"
               >
                 <Check className="w-3 h-3" />
-                CV lästes in — {(optimisticCharCount ?? cvText.length).toLocaleString('sv-SE')} tecken hittades
+                {t('cv.charsFound', { n: (optimisticCharCount ?? cvText.length).toLocaleString(locale) })}
               </p>
             )}
             <Button
@@ -679,8 +679,8 @@ export default function CVFileUpload({ profile, onChanged, onFallbackRequired })
               data-testid="settings-cv-replace"
             >
               {uploading
-                ? <><Loader2 className="w-3 h-3 mr-1 animate-spin" /> Bearbetar…</>
-                : 'Byt fil'}
+                ? <><Loader2 className="w-3 h-3 mr-1 animate-spin" /> {t('cv.processing')}</>
+                : t('cv.replace')}
             </Button>
           </div>
           <Button
@@ -690,7 +690,7 @@ export default function CVFileUpload({ profile, onChanged, onFallbackRequired })
             disabled={uploading}
             className="text-slate-500 hover:text-red-600 hover:bg-red-50 shrink-0 h-8 w-8"
             data-testid="settings-cv-remove"
-            aria-label="Ta bort CV-fil"
+            aria-label={t('cv.removeAria')}
           >
             <X className="w-4 h-4" />
           </Button>
@@ -715,10 +715,10 @@ export default function CVFileUpload({ profile, onChanged, onFallbackRequired })
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
             <span className="text-[11px] uppercase tracking-wide font-semibold text-slate-500">
-              Förhandsvisning av extraherad text
+              {t('cv.previewHeading')}
             </span>
             <span className="text-[11px] text-slate-400 tabular-nums">
-              {cvText.length.toLocaleString('sv-SE')} tecken
+              {t('cv.chars', { n: cvText.length.toLocaleString(locale) })}
             </span>
           </div>
           <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700 leading-relaxed whitespace-pre-wrap max-h-40 overflow-y-auto">
@@ -733,8 +733,8 @@ export default function CVFileUpload({ profile, onChanged, onFallbackRequired })
               data-testid="settings-cv-preview-toggle"
             >
               {expanded
-                ? <><ChevronUp className="w-3 h-3 mr-1" /> Visa mindre</>
-                : <><ChevronDown className="w-3 h-3 mr-1" /> Visa mer</>}
+                ? <><ChevronUp className="w-3 h-3 mr-1" /> {t('cv.showLess')}</>
+                : <><ChevronDown className="w-3 h-3 mr-1" /> {t('cv.showMore')}</>}
             </Button>
           )}
         </div>
@@ -750,11 +750,7 @@ export default function CVFileUpload({ profile, onChanged, onFallbackRequired })
           data-testid="settings-cv-empty-hint"
         >
           <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-          <span>
-            Filen är uppladdad men vi kunde inte tolka texten (t.ex. en
-            skannad bild-PDF). Skriv en kort sammanfattning nedan så AI:n
-            kan använda den i dina personliga brev.
-          </span>
+          <span>{t('cv.emptyHint')}</span>
         </div>
       )}
 
@@ -772,16 +768,16 @@ export default function CVFileUpload({ profile, onChanged, onFallbackRequired })
             <div className="min-w-0">
               <p className="text-sm font-semibold text-indigo-900 flex items-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5 text-indigo-500" aria-hidden="true" />
-                AI-extraherade uppgifter från CV:t
+                {t('cv.extractTitle')}
               </p>
               <p className="text-[11px] text-indigo-700 mt-0.5">
-                Granska och justera — inget sparas förrän du klickar &quot;Spara till profil&quot;.
+                {t('cv.extractHint')}
               </p>
             </div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div className="sm:col-span-2">
-              <Label className="text-[11px] font-medium text-indigo-900">Kompetenser (komma-separerade)</Label>
+              <Label className="text-[11px] font-medium text-indigo-900">{t('cv.skills')}</Label>
               <Input
                 className="mt-1 bg-white"
                 value={extractDraft.skills || ''}
@@ -790,21 +786,21 @@ export default function CVFileUpload({ profile, onChanged, onFallbackRequired })
               />
             </div>
             <div>
-              <Label className="text-[11px] font-medium text-indigo-900">Erfarenhetsnivå</Label>
+              <Label className="text-[11px] font-medium text-indigo-900">{t('cv.experience')}</Label>
               <select
                 className="mt-1 w-full h-9 rounded-md border border-slate-200 bg-white px-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-400"
                 value={extractDraft.experience || ''}
                 onChange={(e) => setExtractDraft({ ...extractDraft, experience: e.target.value })}
                 data-testid="cv-extract-experience"
               >
-                <option value="">Välj nivå</option>
-                <option value="Junior">Junior (0-2 år)</option>
-                <option value="Medior">Medior (3-5 år)</option>
-                <option value="Senior">Senior (5+ år)</option>
+                <option value="">{t('cv.chooseLevel')}</option>
+                <option value="Junior">{t('cv.levelJunior')}</option>
+                <option value="Medior">{t('cv.levelMedior')}</option>
+                <option value="Senior">{t('cv.levelSenior')}</option>
               </select>
             </div>
             <div>
-              <Label className="text-[11px] font-medium text-indigo-900">Års erfarenhet</Label>
+              <Label className="text-[11px] font-medium text-indigo-900">{t('cv.years')}</Label>
               <Input
                 type="number"
                 min={0}
@@ -816,7 +812,7 @@ export default function CVFileUpload({ profile, onChanged, onFallbackRequired })
               />
             </div>
             <div>
-              <Label className="text-[11px] font-medium text-indigo-900">Nuvarande/senaste titel</Label>
+              <Label className="text-[11px] font-medium text-indigo-900">{t('cv.currentTitle')}</Label>
               <Input
                 className="mt-1 bg-white"
                 value={extractDraft.currentJobTitle || ''}
@@ -825,7 +821,7 @@ export default function CVFileUpload({ profile, onChanged, onFallbackRequired })
               />
             </div>
             <div>
-              <Label className="text-[11px] font-medium text-indigo-900">Arbetsgivare</Label>
+              <Label className="text-[11px] font-medium text-indigo-900">{t('cv.employer')}</Label>
               <Input
                 className="mt-1 bg-white"
                 value={extractDraft.currentOrganization || ''}
@@ -834,7 +830,7 @@ export default function CVFileUpload({ profile, onChanged, onFallbackRequired })
               />
             </div>
             <div className="sm:col-span-2">
-              <Label className="text-[11px] font-medium text-indigo-900">Utbildning</Label>
+              <Label className="text-[11px] font-medium text-indigo-900">{t('cv.education')}</Label>
               <Input
                 className="mt-1 bg-white"
                 value={extractDraft.education || ''}
@@ -843,7 +839,7 @@ export default function CVFileUpload({ profile, onChanged, onFallbackRequired })
               />
             </div>
             <div className="sm:col-span-2">
-              <Label className="text-[11px] font-medium text-indigo-900">Sammanfattning</Label>
+              <Label className="text-[11px] font-medium text-indigo-900">{t('cv.summary')}</Label>
               <textarea
                 rows={4}
                 className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2 py-1.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-400 resize-y"
@@ -861,10 +857,10 @@ export default function CVFileUpload({ profile, onChanged, onFallbackRequired })
               className="gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white"
               data-testid="cv-extract-save"
             >
-              {savingExtract ? <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Sparar…</> : 'Spara till profil'}
+              {savingExtract ? <><Loader2 className="w-3.5 h-3.5 animate-spin" /> {t('cv.saving')}</> : t('cv.saveToProfile')}
             </Button>
             <Button size="sm" variant="ghost" onClick={() => { setAiExtracted(null); setExtractDraft(null) }}>
-              Avbryt
+              {t('cv.cancel')}
             </Button>
           </div>
         </div>

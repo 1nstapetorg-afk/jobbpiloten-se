@@ -419,7 +419,7 @@ test('FIELD_PATTERNS must include the 19 Round-12 entries (binary + select + mul
   }
 })
 
-test('FIELD_PATTERNS must contain exactly 73 entries (Round-12 count lock + Round-46 address split + Round-81 industry booleans)', () => {
+test('FIELD_PATTERNS must contain exactly 75 entries (Round-12 count lock + Round-46 address split + Round-81 industry booleans + Round-97 recruiter questions)', () => {
   // 2026-08-03 (Round-81): 57 -> 73 — the 16 industry-specific boolean
   // entries (canLiftHeavy, canShiftWork, hasCareAssistantEducation,
   // hasHLRCertification, …) were added for the industry taxonomy
@@ -435,10 +435,15 @@ test('FIELD_PATTERNS must contain exactly 73 entries (Round-12 count lock + Roun
     const trimmed = l.trim()
     return trimmed.startsWith('{ pattern:') || trimmed.startsWith('{pattern:')
   })
+  // 2026-12-07 (Round-97): 73 -> 75 — the Swedish recruiter questions
+  // "Nuvarande sysselsättning" (kind: 'choice') and "Senaste anställning"
+  // (kind: 'choice'). "Bostadsort" and "tillträde" were folded into the
+  // existing city / availability entries instead of adding new ones, so
+  // only two entries join the table.
   assert.equal(
     entryLines.length,
-    73,
-    `FIELD_PATTERNS must have exactly 73 entries (20 legacy + 19 Round-12 + 2 Round-46/Bug 2 address split + 16 Round-55..79 + 16 Round-81 industry); found ${entryLines.length}. Did you add or drop an entry in this commit? Update this test + the mock HTML in the same change.`,
+    75,
+    `FIELD_PATTERNS must have exactly 75 entries (20 legacy + 19 Round-12 + 2 Round-46/Bug 2 address split + 16 Round-55..79 + 16 Round-81 industry + 2 Round-97 recruiter); found ${entryLines.length}. Did you add or drop an entry in this commit? Update this test + the mock HTML in the same change.`,
   )
 })
 

@@ -22,7 +22,7 @@ import assert from 'node:assert/strict'
 // exhausted (verbatim class from the Round-86 dev-server log, only the
 // numbers/timing made generic).
 const REAL_TPD_MESSAGE =
-  '429 Rate limit reached for model `qwen/qwen3.6-27b` in organization `org_01kx16e59cfp2b0whhhh3qwsqa` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 199741, Requested 914. Please try again in 4m42.96s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing'
+  '429 Rate limit reached for model `qwen/qwen3.8-27b` in organization `org_01kx16e59cfp2b0whhhh3qwsqa` service tier `on_demand` on tokens per day (TPD): Limit 200000, Used 199741, Requested 914. Please try again in 4m42.96s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing'
 
 // A transient (non-TPD) rate limit — e.g. per-second burst limit or a
 // concurrent-request cap — must NOT trip the TPD detector (those

@@ -1,4 +1,5 @@
 import { test, expect } from './_fixtures/auth'
+import { openSettingsSection } from './_helpers/settingsSections'
 
 /**
  * E2E spec for the /settings page.
@@ -25,6 +26,9 @@ test.describe.serial('Settings page', () => {
 test.describe('Settings: profile editor', () => {
   test('loads profile fields populated from /api/profile', async ({ page }) => {
     await page.goto('/settings')
+    // Round-98: the profile fields live inside the Personuppgifter
+    // accordion section — expand it by clicking its header first.
+    await openSettingsSection(page, 'personal')
     // Wait until the ProfileEditor Card has hydrated (i.e. the loader
     // Skeleton vanishes and a real input appears).
     await page.waitForSelector('[data-testid="settings-fullName"]', { state: 'visible', timeout: 20_000 })
@@ -35,6 +39,7 @@ test.describe('Settings: profile editor', () => {
 
   test('edit + save a field shows success toast and clears dirty state', async ({ page }) => {
     await page.goto('/settings')
+    await openSettingsSection(page, 'personal')
     await page.waitForSelector('[data-testid="settings-fullName"]', { state: 'visible', timeout: 20_000 })
 
     const fullName = page.locator('[data-testid="settings-fullName"]')
@@ -60,6 +65,7 @@ test.describe('Settings: profile editor', () => {
 test.describe('Settings: GDPR art. 20 export', () => {
   test('clicking "Ladda ner JSON" triggers a download', async ({ page }) => {
     await page.goto('/settings')
+    await openSettingsSection(page, 'data')
     await page.waitForSelector('[data-testid="settings-export"]', { state: 'visible', timeout: 20_000 })
 
     const downloadPromise = page.waitForEvent('download', { timeout: 15_000 })
@@ -85,6 +91,7 @@ test.describe('Settings: GDPR art. 20 export', () => {
 test.describe('Settings: GDPR art. 17 account delete', () => {
   test('button is disabled until the confirm phrase is typed exactly', async ({ page }) => {
     await page.goto('/settings')
+    await openSettingsSection(page, 'data')
     await page.waitForSelector('[data-testid="settings-open-delete"]', { state: 'visible', timeout: 20_000 })
     await page.locator('[data-testid="settings-open-delete"]').click()
 
@@ -113,6 +120,7 @@ test.describe('Settings: GDPR art. 17 account delete', () => {
     // shared fixture. The fixture-as-test-name convention lets us isolate
     // state if needed.
     await page.goto('/settings')
+    await openSettingsSection(page, 'data')
     await page.waitForSelector('[data-testid="settings-open-delete"]', { state: 'visible', timeout: 20_000 })
     await page.locator('[data-testid="settings-open-delete"]').click()
     await page.locator('[data-testid="settings-delete-confirm"]').fill('RADERA MITT KONTO')

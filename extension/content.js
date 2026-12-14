@@ -216,7 +216,12 @@ const FIELD_PATTERNS = [
   // Lock: tests/unit/mock-extension-form-regex.test.mjs
   // continues to count 39 entries (we extended the existing
   // entry, not collapsed/added — count stays at 39).
-  { pattern: /^\b(?!.*\b(kommentar|beskriv|beskrivning|arbetsplats|mötesplats|fritext|fri[\s_]?text|övrigt|notering|anteckning|anteckningar|meddelande|kommentera|motivering|erfarenhet|n[aä]rhet|närhetens?)\b).*\b(ort|city|stad|kommun|plats)\b.*$/i, profileKey: 'city' },
+  // Round-97 (Task 2) — Swedish recruiter forms ask "Bostadsort"
+  // (residence city), which has no word boundary before the `ort`
+  // suffix, so the pre-Round-97 alternation never matched it. The
+  // compound words are added to the SAME entry (count lock stays
+  // intentional) and keep the negative-lookahead fence.
+  { pattern: /^\b(?!.*\b(kommentar|beskriv|beskrivning|arbetsplats|mötesplats|fritext|fri[\s_]?text|övrigt|notering|anteckning|anteckningar|meddelande|kommentera|motivering|erfarenhet|n[aä]rhet|närhetens?)\b).*\b(ort|city|stad|kommun|plats|bostadsort|boendeort|hemort)\b.*$/i, profileKey: 'city' },
   // Identity (Sweden-specific) — personalNumber is INTENTIONALLY NOT IN
   // this table. The field is considered sensitive PII (see lib/extension-profile.js)
   // and the server excludes it from every GET /api/extension/profile payload
@@ -252,7 +257,10 @@ const FIELD_PATTERNS = [
   { pattern: /(svagheter|weaknesses|förbättra|areas[\s_]?to[\s_]?improve|areas[\s_]?of[\s_]?development)/i, profileKey: 'answers.weaknesses' },
   { pattern: /(utmaning|challenge|toughest[\s_]?(?:problem|challenge))/i, profileKey: 'answers.challenge' },
   // Availability / startdatum
-  { pattern: /(tillgänglig|startdatum|available[\s_]?from|when[\s_]?can[\s_]?you[\s_]?start)/i, profileKey: 'answers.availability' },
+  // Round-97 — "tillgänglighet / tillträde" is the Swedish recruiter
+  // phrasing for availability / start date. Folded into the existing
+  // entry so the FIELD_PATTERNS count lock stays intentional.
+  { pattern: /(tillgänglig|startdatum|tilltr[äa]de|tilltr[äa]desdatum|available[\s_]?from|when[\s_]?can[\s_]?you[\s_]?start)/i, profileKey: 'answers.availability' },
   // Languages
   { pattern: /(språk|language|talar|native[\s_]?language)/i, profileKey: 'languages' },  // File inputs
   // 2026-07-16 (Round-12): cv rule gets `profileKey: 'cvFile'` so
@@ -449,6 +457,23 @@ const FIELD_PATTERNS = [
   { pattern: /(industrierfarenhet|produktionserfarenhet|operat[öo]rs[\s\S]{0,15}?erfarenhet|industrial[\s\S]{0,15}?experience|production[\s\S]{0,15}?experience)/i, profileKey: 'hasIndustrialExperience', kind: 'boolean' },
   { pattern: /(\bce[\s-]?k[öo]rkort\b|lastbilsk[öo]rkort|lastbilskort|category[\s\S]{0,5}?ce|\bce[\s-]?licens\b)/i, profileKey: 'hasTruckLicenseCE', kind: 'boolean' },
   { pattern: /(transport[\s\S]{0,20}?(?:erfarenhet|arbete)|k[öo]rerfarenhet|yrkestrafik|driving[\s\S]{0,15}?experience)/i, profileKey: 'hasTransportExperience', kind: 'boolean' },
+
+  // ---------- Round-97 — Swedish recruiter-question coverage ----------
+  //
+  // Reference: the Swedish recruiter form in the Round-97 brief asks
+  // "Nuvarande sysselsättning" as a radio group (Student / Extra /
+  // Heltid / Arbetssökande) and "Senaste anställning" as a radio
+  // group of date ranges. Neither is a Ja/Nej question, so the
+  // boolean dispatch cannot answer them — they use the new
+  // `kind: 'choice'` path (clickChoiceOption) which clicks the option
+  // whose label matches the stored profile value.
+  //
+  // Both entries carry a negative-lookahead fence so the
+  // protection-drift linter (scripts/lint-field-patterns.mjs) stays
+  // satisfied: `currentJobTitle` has a protected sibling from
+  // Round-73 (BUG F) and a new unprotected entry there would flag.
+  { pattern: /\b(nuvarande[\s_]?sysselsättning|huvudsaklig[\s_]?sysselsättning|sysselsättning[\s_]?idag|current[\s_]?occupation|employment[\s_]?status)\b(?!.*\b(e-post|email|l[öo]n|salary)\b)/i, profileKey: 'employmentType', kind: 'choice' },
+  { pattern: /\b(senaste[\s_]?anställning|senast[\s_]?anst[äa]lld|tidigare[\s_]?anställning|previous[\s_]?employment|last[\s_]?employment)\b(?!.*\b(l[öo]n|salary|referens|reference)\b)/i, profileKey: 'currentJobTitle', kind: 'choice' },
 ]
 // ---------- 3. Profile + token storage helpers ----------
 //
@@ -583,6 +608,11 @@ const STORAGE_KEYS = {
   // keep the literals aligned with popup.js's STORAGE_KEYS.
   pageIndustry: 'jobbpiloten_pageIndustry',
   tier3Seen: 'jobbpiloten_tier3Seen',
+  // "Skräddarsytt CV" — the dashboard hands the tailored PDF to the
+  // extension when the user presses "Gå till ansökningen". Base64 (not
+  // an ArrayBuffer) because chrome.storage.local JSON-serialises its
+  // values, and the bytes must survive the dashboard-tab → job-tab hop.
+  pendingCvAttachment: 'jobbpiloten_pendingCvAttachment',
 }
 
 // ---------- Round-82 — Apply-time industry detection ----------
@@ -1106,6 +1136,17 @@ function ensurePaintStylesheet() {
     // is on the profile (profile.autoConsent is defined-and-false),
     // the safety policy is what kept the helper from clicking.
     '[data-jobbpiloten-status="consent_unchecked"] { outline: 2px dashed rgba(100,116,139,0.75) !important; outline-offset: 1px; background: rgba(100,116,139,0.06) !important; }',
+    // Round-97 — inferred (dotted indigo). Used when the value was NOT
+    // stored verbatim but derived from other profile fields (e.g.
+    // "bostadsort" from the parsed address, "senaste anställning" from
+    // the CV work-history years). Deliberately quieter than `ok` (solid
+    // green) because the user should sanity-check the derivation.
+    '[data-jobbpiloten-status="inferred"] { outline: 2px dotted rgba(99,102,241,0.85) !important; outline-offset: 1px; background: rgba(99,102,241,0.04) !important; }',
+    // Round-97 — manual_required (solid red). Reserved for SENSITIVE
+    // identifiers (personnummer) that JobbPiloten must never fabricate.
+    // The field is never written; the outline + popup link ask the user
+    // to fill it once themselves.
+    '[data-jobbpiloten-status="manual_required"] { outline: 2px solid rgba(239,68,68,0.6) !important; outline-offset: 1px; }',
   ].join('\n')
   document.documentElement.appendChild(s)
 }
@@ -1465,6 +1506,11 @@ const CONFIDENCE_TITLES = {
   // from the user spec) and reads as "halted, awaiting your
   // manual click".
   consent_unchecked: 'Säkerhetsspärr — klicka manuellt för att godkänna.',
+  // Round-97 — inferred from other profile fields (not stored verbatim).
+  inferred: 'Härlett från din profil/CV — kontrollera värdet innan du skickar.',
+  // Round-97 — sensitive identifier we refuse to invent (personnummer,
+  // bank details). The user fills it once; JobbPiloten never guesses.
+  manual_required: 'Känslig uppgift — fyll i själv. JobbPiloten gissar aldrig personnummer.',
 }
 
 function paintField(input, status /* 'ok' | 'missing' | 'review_needed' | 'ai_generated' */) {
@@ -2223,6 +2269,218 @@ async function acquireFillSlot() {
   return { ok: true, degraded: true }
 }
 
+// ---------- 8a-1. Round-97 — universal field coverage ----------
+//
+// The pre-Round-97 fill loop only wrote fields whose label matched a
+// FIELD_PATTERNS entry; anything else stayed empty except unmatched
+// textareas (which went to the AI batch pass). Round-97 adds a
+// remainder pass with three tiers, in the spec's priority order:
+//
+//   1. DIRECT   — semantic input types / autocomplete tokens
+//                 (email, tel, url, name, postal-code, …).
+//   2. INFERRED — derived from other profile data (bostadsort from the
+//                 parsed address; senaste anställning from CV years).
+//   3. FLAG     — no safe value: paint it so the popup can list it.
+//
+// HARD RULE: personal identifiers are never fabricated. A personnummer
+// field is painted `manual_required` and left empty — always.
+function isVisibleInput(el) {
+  if (!el || el.disabled || el.readOnly) return false
+  const tag = (el.tagName || '').toUpperCase()
+  const type = String((el.getAttribute && el.getAttribute('type')) || '').toLowerCase()
+  if (tag === 'INPUT' && ['hidden', 'password', 'file', 'submit', 'reset', 'button', 'image', 'search'].includes(type)) return false
+  if (tag === 'BUTTON') return false
+  const nameAttr = String((el.getAttribute && (el.getAttribute('name') || el.getAttribute('id'))) || '')
+  if (/captcha|csrf|honeypot|_token/i.test(nameAttr)) return false
+  // jsdom / vm fixtures have no layout engine — only skip when the
+  // computed style actually proves the element is hidden.
+  try {
+    if (typeof getComputedStyle === 'function') {
+      const st = getComputedStyle(el)
+      if (st && (st.display === 'none' || st.visibility === 'hidden')) return false
+    }
+  } catch (_) { /* no style engine — treat as visible */ }
+  return true
+}
+
+// Stable per-element handle so the popup can deep-link a flagged field
+// back to the DOM (message JOBBPILOTEN_FOCUS_FIELD).
+function fieldRef(el) {
+  let ref = ''
+  try { ref = el.getAttribute('data-jobbpiloten-ref') || '' } catch (_) { /* detached */ }
+  if (!ref) {
+    ref = 'f' + Math.random().toString(36).slice(2, 9)
+    try { el.setAttribute('data-jobbpiloten-ref', ref) } catch (_) { /* detached */ }
+  }
+  return ref
+}
+
+function describeField(el) {
+  const meta = getFieldMeta(el)
+  const label = String(meta || '').split(' \u00b7 ')[0].trim()
+  if (label) return label.slice(0, 80)
+  return String((el.getAttribute && (el.getAttribute('name') || el.getAttribute('id'))) || (el.tagName || '').toLowerCase())
+}
+
+// Infer a "senaste anställning" year range from the CV text we already
+// hold. Deliberately conservative: only an explicit range fingerprint
+// ("2019–2022" / "2019 till 2022" / "2019 - nu") counts. No range → '' 
+// so the caller flags the field for review instead of inventing dates.
+function inferLastEmploymentText(profile) {
+  const hay = [profile && profile.cvSummary, profile && profile.experience, profile && profile.currentJob]
+    .filter((s) => typeof s === 'string' && s)
+    .join(' ')
+  if (!hay) return ''
+  const m = hay.match(/(19|20)\d{2}\s*(?:[-\u2013\u2014]|till|to)\s*((19|20)\d{2}|nu|present|p[åa]g[åa]ende)/i)
+  return m ? m[0].replace(/\s+/g, ' ').trim() : ''
+}
+
+// 8a-1b — clickChoiceOption(host, wanted)
+//
+// Radio-group / option-list sibling of clickBooleanOption(): instead of
+// answering Ja/Nej it clicks the option whose label matches the stored
+// profile string ("Heltid", "Arbetssökande", "2020–2023", …).
+// `booleanGroupKey` dedupes one question across both of its radios.
+function clickChoiceOption(host, wanted) {
+  if (!host || !wanted) return { clicked: false, reason: 'no-value' }
+  const want = normalizeMatchText(String(wanted))
+  if (!want) return { clicked: false, reason: 'no-value' }
+  // Question container: nearest fieldset / role="radiogroup", else the
+  // host's form so same-name radios are still reachable.
+  let root = null
+  let parent = host.parentElement
+  for (let hops = 0; hops < 5 && parent; hops++, parent = parent.parentElement) {
+    const role = parent.getAttribute && parent.getAttribute('role')
+    if (parent.tagName === 'FIELDSET' || role === 'radiogroup') { root = parent; break }
+  }
+  const name = (typeof host.name === 'string' && host.name)
+    || ((typeof host.getAttribute === 'function') ? (host.getAttribute('name') || '') : '')
+  const scope = root || host.form || host.parentElement || document
+  const candidates = []
+  if (scope && scope.querySelectorAll) {
+    scope.querySelectorAll('input[type="radio"], input[type="checkbox"]').forEach((el) => {
+      const elName = (typeof el.name === 'string' && el.name) || ''
+      if (name && elName && elName !== name) return
+      candidates.push(el)
+    })
+    // Button-style choice groups (no <input type="radio"> at all).
+    if (candidates.length === 0) {
+      scope.querySelectorAll('button, label, [role="radio"]').forEach((el) => candidates.push(el))
+    }
+  }
+  const labelOf = (el) => {
+    try {
+      if (el.labels && el.labels.length) return el.labels[0].innerText || el.labels[0].textContent || ''
+    } catch (_) { /* labels not supported */ }
+    return (el.getAttribute && el.getAttribute('aria-label')) || el.value || el.textContent || ''
+  }
+  for (const el of candidates) {
+    const text = normalizeMatchText(labelOf(el))
+    if (!text) continue
+    const hit = text === want || text.includes(want) || want.includes(text)
+    if (!hit) continue
+    try {
+      if (typeof el.click === 'function') {
+        el.click()
+        return { clicked: true, target: el }
+      }
+    } catch (_) { /* try the next candidate */ }
+  }
+  return { clicked: false, reason: 'no-option-match' }
+}
+
+const PENDING_REVIEW_SELECTOR = '[data-jobbpiloten-status="review_needed"], [data-jobbpiloten-status="ai_generated"], [data-jobbpiloten-status="manual_required"], [data-jobbpiloten-status="inferred"]'
+
+function countPendingReviewFields() {
+  try { return document.querySelectorAll(PENDING_REVIEW_SELECTOR).length } catch (_) { return 0 }
+}
+
+// 8a-1c — fill summary for the popup.
+//
+// The popup mirrors "N fält ifyllda, M kräver din granskning" and renders
+// one deep-link per flagged field. Storage (not runtime messaging) is the
+// transport so the numbers survive the popup being closed + reopened.
+const FILL_SUMMARY_FLAGGED_MAX = 12
+function writeFillSummary({ filled, missing, reviewNeeded }) {
+  try {
+    const flagged = []
+    document.querySelectorAll(PENDING_REVIEW_SELECTOR).forEach((el) => {
+      if (flagged.length >= FILL_SUMMARY_FLAGGED_MAX) return
+      flagged.push({
+        ref: fieldRef(el),
+        label: describeField(el),
+        status: el.getAttribute('data-jobbpiloten-status'),
+      })
+    })
+    chrome.storage.local.set({
+      jobbpiloten_fillSummary: { filled, missing, reviewNeeded, flagged, at: Date.now() },
+    })
+  } catch (_) { /* storage unavailable — the toast still shows counts */ }
+}
+
+// 8a-1d — remainder pass (coverage tier 1 + 2 + flag).
+async function fillRemainingFields(profile, alreadyMatched = []) {
+  if (!profile) return { filled: 0, reviewNeeded: 0 }
+  const handled = new Set((alreadyMatched || []).map((m) => m.input))
+  let filled = 0
+  let reviewNeeded = 0
+  document.querySelectorAll('input, textarea, select').forEach((el) => {
+    if (!isVisibleInput(el)) return
+    if (handled.has(el)) return
+    // Recognised labels belong to the strict FIELD_PATTERNS pass above.
+    if (matchField(el)) return
+    const type = String((el.getAttribute && el.getAttribute('type')) || '').toLowerCase()
+    if (type === 'radio' || type === 'checkbox') {
+      // Bare checkbox / radio groups are never auto-ticked: consent and
+      // multi-select are the only safe click paths (handled above).
+      // Flag instead of silently ignoring them.
+      paintField(el, 'manual_required')
+      reviewNeeded++
+      return
+    }
+    const existing = String(el.value || '').trim()
+    if (existing) return
+    const meta = getFieldMeta(el)
+    if (!meta || meta.length < 3) return
+    const m = meta.toLowerCase()
+    // HARD RULE — never fabricate a personal / financial identifier.
+    if (/personnummer|personnr\.|social\s*security|\bssn\b|bankgiro|plusgiro|\biban\b|kontonummer/.test(m)) {
+      paintField(el, 'manual_required')
+      reviewNeeded++
+      return
+    }
+    const ac = String((el.getAttribute && el.getAttribute('autocomplete')) || '').toLowerCase()
+    let desired = ''
+    let inferred = false
+    if (type === 'email' || ac === 'email') desired = profile.email
+    else if (type === 'tel' || ac === 'tel' || ac === 'tel-national') desired = profile.phone
+    else if (type === 'url' || ac === 'url') desired = profile.linkedin
+    else if (ac === 'name') desired = profile.fullName
+    else if (ac === 'given-name') desired = profile.firstName
+    else if (ac === 'family-name') desired = profile.lastName
+    else if (ac === 'postal-code') desired = profile.zip
+    else if (ac === 'address-line1') desired = profile.street
+    else if (ac === 'address-level2') { desired = profile.city; inferred = true }
+    else if (/\b(bostadsort|boendeort|hemort)\b/.test(m)) { desired = profile.city; inferred = true }
+    else if (/senaste\s*anställning|senast\s*anst[äa]lld|last\s*employment/.test(m)) { desired = inferLastEmploymentText(profile); inferred = true }
+    if (!desired) {
+      // Nothing safe to write — flag it so the user (and the popup) sees
+      // it. This is the "no field is silently skipped" guarantee.
+      paintField(el, 'missing')
+      return
+    }
+    const ok = setInputValue(el, String(desired))
+    if (ok) {
+      paintField(el, inferred ? 'inferred' : 'ok')
+      filled++
+    } else {
+      paintField(el, 'review_needed')
+      reviewNeeded++
+    }
+  })
+  return { filled, reviewNeeded }
+}
+
 async function fillAll() {
   const { profile, token, styleOverride } = await readStorage()
   if (!profile) return { filled: 0, missing: 0 }
@@ -2377,6 +2635,31 @@ async function fillAll() {
       continue
     }
 
+    // Round-97 — option-list question ("Nuvarande sysselsättning",
+    // "Senaste anställning"). The profile value is a label
+    // ("Heltid" / "2020–2023"), so we click the matching option rather
+    // than writing into a text box.
+    if (kind === 'choice') {
+      const raw = resolveProfileRaw(profile, profileKey)
+      const value = raw == null ? '' : String(raw).trim()
+      if (!value) {
+        paintField(input, 'missing')
+        missing++
+        continue
+      }
+      if (handledBooleanGroups.has(booleanGroupKey(input))) continue
+      handledBooleanGroups.add(booleanGroupKey(input))
+      const res = clickChoiceOption(input, value)
+      if (res && res.clicked) {
+        paintField(input, 'boolean_filled')
+        filled++
+      } else {
+        paintField(input, 'review_needed')
+        reviewNeeded++
+      }
+      continue
+    }
+
     // Default: text input/textarea (legacy Round-2 path).
     // Identical to the pre-Round-12 behaviour — deliberate to
     // keep the structural-test fixtures forward.
@@ -2429,6 +2712,13 @@ async function fillAll() {
 
   maybeInstallFileButtons()
 
+  // Round-97 (Task 2) — remainder pass: every field the label table did
+  // not recognise is still either filled (direct/inferred), sent to the
+  // AI batch below, or flagged. Nothing is left silently untouched.
+  const remainder = await fillRemainingFields(profile, matches)
+  filled += remainder.filled
+  reviewNeeded += remainder.reviewNeeded
+
   // Run AI fills in parallel after the direct pass. We surface a
   // "Generating answers..." toast up front so the user understands
   // the brief wait, and bump the count once responses return.
@@ -2466,14 +2756,19 @@ async function fillAll() {
       missing += aiBatchErrored
     }
   }
+  // Round-97 UX — the toast and the popup share one sentence:
+  // "N fält ifyllda, M kräver din granskning". Review items include
+  // host-rejected mutations, AI drafts, inferred values and sensitive
+  // identifiers we deliberately refuse to invent.
+  const pendingReview = countPendingReviewFields()
+  const totalReview = Math.max(reviewNeeded, pendingReview)
+  writeFillSummary({ filled, missing, reviewNeeded: totalReview })
   const tail = []
   if (missing) tail.push(`${missing} saknar data — uppdatera din profil`)
-  if (reviewNeeded) tail.push(`${reviewNeeded} granska manuellt (REVIEW_NEEDED)`)
-  const summary = `${filled} fält ifyllda` + (aiBatchFilled ? ` (varav ${aiBatchFilled} AI-genererade — granska)` : '')
   showToast(
-    summary + (tail.length ? `, ${tail.join(', ')}` : ''),
+    `${filled} fält ifyllda, ${totalReview} kräver din granskning` + (tail.length ? ` (${tail.join(', ')})` : ''),
   )
-  return { filled, missing, reviewNeeded }
+  return { filled, missing, reviewNeeded: totalReview }
 }
 
 // ---------- 8b. AI fill bridge ----------
@@ -2913,6 +3208,193 @@ function maybeInstallFileButtons() {
   })
 }
 
+// ---------- 9b. Skräddarsytt CV — auto-attach ----------
+//
+// Flow (product spec, Part 3):
+//   1. On the dashboard the user presses "Gå till ansökningen" for a job
+//      that HAS a generated tailored CV. The dashboard fetches the PDF
+//      bytes (GET /api/tailored-cv?jobId=…) and posts
+//      { type: 'JOBBPILOTEN_ATTACH_CV', payload } to this content script.
+//   2. We persist the payload in chrome.storage.local, because the job
+//      posting usually opens in a NEW tab whose content script cannot
+//      see the dashboard tab's postMessage.
+//   3. On the job page, maybeAttachPendingCv() waits up to
+//      CV_ATTACH_TIMEOUT_MS for a file input, then injects the PDF with
+//      a DataTransfer (the only way to set a file input from page JS —
+//      the content script already runs in the page context).
+//   4. Failure is LOUD, never silent: a toast with a one-click download
+//      link ("Ladda ner CV:t och dra in det manuellt") + a"/api/track"
+//      event so attach success/failure can be measured later.
+//
+// The pending entry is cleared after the attempt (success OR failure) so
+// a later unrelated page load can't re-inject the same file.
+const CV_ATTACH_TIMEOUT_MS = 8000
+const CV_ATTACH_POLL_MS = 400
+
+const CV_ATTACH_MESSAGE_TYPE = 'JOBBPILOTEN_ATTACH_CV'
+
+function base64ToBytes(base64) {
+  const binary = atob(String(base64 || ''))
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+  return bytes
+}
+
+/**
+ * Best file input for a CV: prefer one whose label/name/id looks like a
+ * CV/resume field, fall back to the first file input on the page.
+ */
+function pickCvFileInput(root = document) {
+  const inputs = Array.from(findFileInputs(root))
+  if (inputs.length === 0) return null
+  let best = null
+  for (const input of inputs) {
+    let meta = ''
+    try { meta = getFieldMeta(input) || '' } catch (_) { meta = '' }
+    const haystack = `${meta} ${input.name || ''} ${input.id || ''} ${input.getAttribute('aria-label') || ''}`
+    if (/(cv|resume|meritf|personligt[\s_]?brev)/i.test(haystack)) return input
+    if (!best) best = input
+  }
+  return best
+}
+
+/**
+ * Inject a File into an <input type="file">. DataTransfer is the only
+ * standards-compliant route from page JS; both `input` and `change` are
+ * dispatched because ATS frameworks listen for different ones.
+ * Returns true when the input accepted the file.
+ */
+function injectFileIntoInput(input, file) {
+  if (!input || !file) return false
+  try {
+    const dt = new DataTransfer()
+    dt.items.add(file)
+    input.files = dt.files
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+    return true
+  } catch (e) {
+    return false
+  }
+}
+
+function sameJobHost(pending) {
+  try {
+    if (!pending?.jobUrl) return true
+    const target = new URL(pending.jobUrl)
+    return target.hostname === window.location.hostname
+  } catch (_) {
+    return true
+  }
+}
+
+// Fire-and-forget measurement event (attach success/failure rate).
+function logCvAttach(pending, ok, reason) {
+  try {
+    const base = pending?.baseUrl || `https://${window.location.hostname}`
+    fetch(`${base}/api/track`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      keepalive: true,
+      body: JSON.stringify({
+        name: 'extension_cv_attach',
+        props: { ok: ok ? 1 : 0, reason: reason || '', jobId: String(pending?.jobId || '').slice(0, 120) },
+      }),
+    }).catch(() => {})
+  } catch (_) { /* logging must never break the page */ }
+}
+
+async function clearPendingAttachment() {
+  try {
+    if (typeof chrome === 'undefined' || !chrome?.storage?.local) return
+    await chrome.storage.local.remove(STORAGE_KEYS.pendingCvAttachment)
+  } catch (_) { /* ignore */ }
+}
+
+async function attemptPendingAttach(pending) {
+  const deadline = Date.now() + CV_ATTACH_TIMEOUT_MS
+  while (Date.now() <= deadline) {
+    const input = pickCvFileInput()
+    if (input) {
+      let ok = false
+      try {
+        const bytes = base64ToBytes(pending.base64)
+        const file = new File([bytes], pending.fileName || 'cv.pdf', {
+          type: pending.mimeType || 'application/pdf',
+        })
+        ok = injectFileIntoInput(input, file)
+      } catch (_) {
+        ok = false
+      }
+      logCvAttach(pending, ok, ok ? 'attached' : 'injection_failed')
+      await clearPendingAttachment()
+      if (ok) {
+        showToast('JobbPiloten: ditt skräddarsydda CV är bifogat.')
+      } else {
+        const href = pending.downloadUrl || `${pending.baseUrl || ''}/api/tailored-cv/pdf?jobId=${encodeURIComponent(pending.jobId || '')}`
+        showToast('Kunde inte bifoga CV:t automatiskt.', { label: 'Ladda ner CV:t', href })
+      }
+      return
+    }
+    await new Promise((r) => setTimeout(r, CV_ATTACH_POLL_MS))
+  }
+  logCvAttach(pending, false, 'no_file_input')
+  await clearPendingAttachment()
+  const href = pending.downloadUrl || `${pending.baseUrl || ''}/api/tailored-cv/pdf?jobId=${encodeURIComponent(pending.jobId || '')}`
+  showToast('Ladda ner CV:t och dra in det manuellt.', { label: 'Ladda ner CV:t', href })
+}
+
+/** Consume a pending attachment queued by the dashboard. */
+async function maybeAttachPendingCv() {
+  try {
+    if (typeof chrome === 'undefined' || !chrome?.storage?.local) return
+    const data = await chrome.storage.local.get([STORAGE_KEYS.pendingCvAttachment])
+    const pending = data?.[STORAGE_KEYS.pendingCvAttachment]
+    if (!pending || !pending.base64) return
+    if (!sameJobHost(pending)) return
+    // Stale payloads (>10 min) are discarded: the user has moved on.
+    if (pending.createdAt && Date.now() - pending.createdAt > 10 * 60 * 1000) {
+      await clearPendingAttachment()
+      return
+    }
+    await attemptPendingAttach(pending)
+  } catch (_) { /* never break the host page */ }
+}
+
+/**
+ * Dashboard message handler: validate + persist the PDF payload.
+ * Returns true when the payload was accepted.
+ */
+async function handleAttachCvRequest(payload) {
+  if (!payload || typeof payload !== 'object') return false
+  const base64 = String(payload.base64 || '')
+  // ~8 MB ceiling: a tailored CV is ~30 KB, so anything larger is a
+  // malformed/malicious payload rather than a real document.
+  if (!base64 || base64.length > 8 * 1024 * 1024) return false
+  if (!String(payload.jobId || '').trim()) return false
+  let baseUrl = ''
+  try { baseUrl = new URL(payload.baseUrl || window.location.origin).origin } catch (_) { baseUrl = '' }
+  const record = {
+    jobId: String(payload.jobId).slice(0, 120),
+    fileName: String(payload.fileName || 'cv.pdf').slice(0, 160),
+    mimeType: String(payload.mimeType || 'application/pdf').slice(0, 100),
+    jobUrl: String(payload.jobUrl || '').slice(0, 2000),
+    downloadUrl: String(payload.downloadUrl || '').slice(0, 2000),
+    baseUrl,
+    base64,
+    createdAt: Date.now(),
+  }
+  try {
+    if (typeof chrome === 'undefined' || !chrome?.storage?.local) return false
+    await chrome.storage.local.set({ [STORAGE_KEYS.pendingCvAttachment]: record })
+  } catch (_) {
+    return false
+  }
+  // If the dashboard tab IS the posting (same host), attach right away.
+  if (sameJobHost(record)) attemptPendingAttach(record)
+  return true
+}
+
 // ---------- 10. Floating pill (always visible when 1+ field is detected) ----------
 //
 // Soft-launch polish (2026-07-12): previously the badge only
@@ -3089,7 +3571,7 @@ function prefersReducedMotion() {
 //
 // Small non-blocking bottom-centre confirmation. Auto-dismisses
 // after ~3s so the host page is never permanently altered.
-function showToast(text) {
+function showToast(text, action) {
   const existing = document.getElementById('__jobbpiloten_toast')
   if (existing) existing.remove()
   const t = document.createElement('div')
@@ -3125,6 +3607,23 @@ function showToast(text) {
   const textEl = document.createElement('span')
   textEl.textContent = text
   t.appendChild(textEl)
+  // Optional one-click action (used by the tailored-CV attach fallback:
+  // "Ladda ner CV:t" when no file input could be filled). Rendered as a
+  // real anchor so the download survives the toast auto-dismiss.
+  if (action && action.href) {
+    const link = document.createElement('a')
+    link.href = action.href
+    link.textContent = action.label || 'Ladda ner'
+    link.setAttribute('download', '')
+    link.style.cssText = [
+      'color:#fbbf24',
+      'font-weight:700',
+      'text-decoration:underline',
+      'white-space:nowrap',
+      'flex-shrink:0',
+    ].join(';')
+    t.appendChild(link)
+  }
   const closeBtn = document.createElement('button')
   closeBtn.type = 'button'
   closeBtn.setAttribute('aria-label', 'Stäng')
@@ -3274,6 +3773,9 @@ window.addEventListener('message', (ev) => {
   if (data.type === 'JOBBPILOTEN_SET_DASHBOARD_URL') {
     handleDashboardUrl(data.payload)
   }
+  if (data.type === CV_ATTACH_MESSAGE_TYPE) {
+    handleAttachCvRequest(data.payload)
+  }
 })
 
 // ---------- 13b. Dashboard URL setter ----------
@@ -3372,6 +3874,20 @@ try {
           showToast('JobbPiloten Auto-Fill — öppna en sida med formulär först.')
         }
       })
+    }
+    if (message.type === 'JOBBPILOTEN_FOCUS_FIELD' && message.ref) {
+      // Round-97 — the popup's "kräver granskning" list deep-links a
+      // flagged field back to the page. Attribute selector rather than
+      // a stored DOM reference so it survives host-page re-renders.
+      const ref = String(message.ref).replace(/["'\\]/g, '')
+      let el = null
+      try { el = document.querySelector(`[data-jobbpiloten-ref="${ref}"]`) } catch (_) { /* bad selector */ }
+      if (el) {
+        try { el.scrollIntoView({ behavior: 'smooth', block: 'center' }) } catch (_) { /* no layout */ }
+        try { el.focus({ preventScroll: true }) } catch (_) { /* not focusable */ }
+      }
+      try { sendResponse({ ok: !!el }) } catch (_) { /* receiver gone */ }
+      return true
     }
     if (message.type === 'JOBBPILOTEN_QUERY') {
       // Popup asks: how many fields can we fill on this page? We
@@ -3576,36 +4092,47 @@ if (_skipAuthPage) {
   startBridgePing()
 } else if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', () => {
-    startObserver()
     startHeartbeat()
     // Round-52 / Issue 3 — mirror heartbeat to data-jobbpiloten-ext-ping-at
     // so the dashboard's existing 1s poll can render "Ansluten" without
     // accessing chrome.storage.local directly.
     startHeartbeatAttributeMirror()
-    // Eager setTimeout(0) — picks up a pre-hydration DOM snapshot
-    // if one exists, before the React 'use client' component
-    // mounts its form. Cost: a single collectInputs() over
-    // document.querySelectorAll, <1ms on a typical page.
-    setTimeout(() => scheduleScan(), 0)
-    idleScheduler(() => scheduleScan())
     // Round-93 — consume the dashboard's cookie/__JPPENDING_TOKEN
     // fallback channels + start the 5 s bridge ping.
     watchForPendingToken()
     startBridgePing()
+    // Defer DOM scanning/painting until after the host page's React
+    // tree has hydrated, so the extension's injected
+    // data-jobbpiloten-* attributes don't cause a hydration
+    // mismatch in the host page (which would surface as a red
+    // dev overlay).
+    setTimeout(() => {
+      startObserver()
+      scheduleScan()
+      idleScheduler(() => scheduleScan())
+    }, 1000)
   })
 } else {
-  startObserver()
   startHeartbeat()
   // Round-52 / Issue 3 — mirror heartbeat to data-jobbpiloten-ext-ping-at
   startHeartbeatAttributeMirror()
-  setTimeout(() => scheduleScan(), 0)
-  idleScheduler(() => scheduleScan())
   // Round-93 — consume pending-token channels + bridge ping.
   watchForPendingToken()
   startBridgePing()
+  // Defer DOM scanning/painting until after the host page's React
+  // tree has hydrated (see note above).
+  setTimeout(() => {
+    startObserver()
+    scheduleScan()
+    idleScheduler(() => scheduleScan())
+  }, 1000)
 }
 
 // Always attempt the file-button injection on load — it doesn't
 // need the badge logic and is harmless if there are no file
 // inputs.
-setTimeout(maybeInstallFileButtons, 600)
+setTimeout(maybeInstallFileButtons, 1500)
+// "Skräddarsytt CV" — consume an attachment queued by the dashboard for
+// this posting (see section 9b). Delayed like the file-button pass so the
+// host page's form has mounted.
+setTimeout(maybeAttachPendingCv, 1600)

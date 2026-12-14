@@ -83,8 +83,14 @@ test.describe('Round-38 / Part 4 — email-source application surface', () => {
     await page.goto('/dashboard')
 
     // 2. The filter chip is visible in the tab strip.
+    //    Cold-start tolerance: this is the FIRST navigation of the file, so
+    //    `yarn dev` compiles /dashboard + /api/profile on demand (~6 s in
+    //    this container) and the page renders its loading skeleton until
+    //    then. The card is unconditional in the JSX, so a longer wait
+    //    cannot mask a "chip should be hidden" regression — it only
+    //    tolerates the dev-server compile.
     const emailChip = page.getByTestId('filter-email')
-    await expect(emailChip, 'E-post filter chip is rendered in the tab strip').toBeVisible()
+    await expect(emailChip, 'E-post filter chip is rendered in the tab strip').toBeVisible({ timeout: 30_000 })
     await expect(emailChip, 'E-post chip has accessible role=tab').toHaveRole('tab')
 
     // 3. Click the chip — the table filters to email-sourced
@@ -124,7 +130,7 @@ test.describe('Round-38 / Part 4 — email-source application surface', () => {
     // size), but the empty-state copy kicks in.
     await page.goto('/dashboard')
     const emailChip = page.getByTestId('filter-email')
-    await expect(emailChip, 'E-post chip is rendered even with 0 email rows').toBeVisible()
+    await expect(emailChip, 'E-post chip is rendered even with 0 email rows').toBeVisible({ timeout: 30_000 })
     await emailChip.click()
     const empty = page.getByTestId('empty-email')
     await expect(empty, 'E-post empty state renders when 0 email rows').toBeVisible()

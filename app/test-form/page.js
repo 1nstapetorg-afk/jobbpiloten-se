@@ -393,7 +393,7 @@ export default function TestFormPage() {
                       href="/extension-install"
                       data-testid="test-form-fill-button"
                       data-extension-state="not-installed"
-                      className="inline-flex items-center justify-center gap-2 h-11 px-5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-semibold shadow-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                      className="inline-flex items-center justify-center gap-2 h-11 px-5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold shadow-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
                     >
                       <Puzzle className="w-4 h-4" />
                       Installera tillägget först

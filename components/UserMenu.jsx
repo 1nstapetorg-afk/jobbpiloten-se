@@ -36,6 +36,8 @@ import { User, Settings, LogOut } from 'lucide-react'
 import ProfileAvatar from '@/components/ProfileAvatar'
 import { isClerkConfiguredClient } from '@/lib/clerk-config'
 import { DEMO_COOKIE_NAME } from '@/lib/auth-cookie'
+import { useI18n } from '@/components/LanguageProvider'
+import LanguageSwitcher from '@/components/LanguageSwitcher'
 
 const isClerkConfigured = isClerkConfiguredClient
 
@@ -46,6 +48,7 @@ export default function UserMenu({
   dataTestid = 'user-menu',
 }) {
   const router = useRouter()
+  const { t } = useI18n()
 
   // One display name source for both the trigger greeting and the menu
   // label — profile.fullName wins (the canonical app profile), then the
@@ -87,7 +90,7 @@ export default function UserMenu({
         <button
           type="button"
           data-testid={dataTestid}
-          aria-label={firstName ? `Profilmeny för ${firstName}` : 'Profilmeny'}
+          aria-label={firstName ? t('chrome.userMenu.menuFor', { name: firstName }) : t('chrome.userMenu.menu')}
           className="group inline-flex items-center gap-2 rounded-full outline-none transition-transform active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2"
         >
           {/* Single avatar — 36px circular, subtle ring appears on hover.
@@ -98,32 +101,37 @@ export default function UserMenu({
           </span>
           {showName && firstName && (
             <span className="hidden md:inline text-sm text-slate-600 transition-colors group-hover:text-slate-900">
-              Hej {firstName}!
+              {t('chrome.userMenu.greeting', { name: firstName })}
             </span>
           )}
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-52">
         <DropdownMenuLabel className="font-semibold truncate">
-          {fullName || 'Mitt konto'}
+          {fullName || t('chrome.userMenu.myAccount')}
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
           <Link href="/dashboard">
-            <User className="w-4 h-4" /> Min profil
+            <User className="w-4 h-4" /> {t('chrome.userMenu.profile')}
           </Link>
         </DropdownMenuItem>
         <DropdownMenuItem asChild>
           <Link href="/settings">
-            <Settings className="w-4 h-4" /> Inställningar
+            <Settings className="w-4 h-4" /> {t('chrome.userMenu.settings')}
           </Link>
         </DropdownMenuItem>
+        {/* Language section — renders INSIDE this dropdown (menu variant)
+            so the account menu gains localization without a second
+            popover. Selection persists via cookie + localStorage. */}
+        <DropdownMenuSeparator />
+        <LanguageSwitcher variant="menu" />
         <DropdownMenuSeparator />
         <DropdownMenuItem
           onSelect={() => { void handleLogout() }}
           className="text-red-600 focus:text-red-700 focus:bg-red-50"
         >
-          <LogOut className="w-4 h-4" /> Logga ut
+          <LogOut className="w-4 h-4" /> {t('chrome.userMenu.logout')}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
