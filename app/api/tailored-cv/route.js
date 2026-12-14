@@ -32,27 +32,13 @@ import { evaluateRequirementMatch } from '@/lib/hard-requirements'
 import { renderCvPdf, cvFileName } from '@/lib/cv-pdf'
 import { trackEvent, captureError } from '@/lib/analytics'
 import { pdfBytesToBuffer } from '@/lib/pdf-bytes'
+import { acquireGenerationLock } from '@/lib/generation-lock'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 const COLLECTION = 'tailored_cvs'
 const JOB_ID_MAX = 240
-
-// In-flight generation lock so concurrent POSTs for the same user/job
-// (e.g. Kör AI + Förbered) share one generation instead of racing.
-const generationLocks = new Map()
-async function acquireGenerationLock(key) {
-  const previous = generationLocks.get(key) || Promise.resolve()
-  let resolveLock
-  const lock = new Promise((resolve) => { resolveLock = resolve })
-  generationLocks.set(key, lock)
-  await previous
-  return () => {
-    resolveLock()
-    if (generationLocks.get(key) === lock) generationLocks.delete(key)
-  }
-}
 
 function badRequest(message, status = 400) {
   return NextResponse.json({ ok: false, error: message }, { status })
