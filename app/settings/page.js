@@ -850,14 +850,34 @@ function ProfileEditor({ profile, onSaved, openSection, onToggleSection, autoFil
   // The coercion `profile -> form` shape lives in `formFromProfile` so
   // the `useState` initializer and `handleReset` cannot drift apart.
   const [form, setForm] = useState(() => formFromProfile(profile))
+  const draftKey = 'jobbpiloten.settings.draft:' + String(profile?.clerkId || profile?.id || 'anon')
   // Sync form state when the profile reference changes (e.g. after a
   // successful save triggers load() which fetches the updated profile).
   // This clears the "osparade ändringar" indicator so the user sees the
   // save took effect — without this, buildPatch(profile, form) would
   // still see differences because the form state was captured at mount.
+  const profileSyncedRef = useRef(false)
   useEffect(() => {
+    if (!profileSyncedRef.current) {
+      profileSyncedRef.current = true
+      return
+    }
     setForm(formFromProfile(profile))
+    try { window.sessionStorage.removeItem(draftKey) } catch (_) { /* ignore */ }
   }, [profile])
+  // Preserve unsaved edits across group switches / remounts: a tab-scoped
+  // draft is restored on mount after the profile sync, and kept up to date
+  // as the user types. Cleared on a successful save (above) and Reset.
+  useEffect(() => {
+    try {
+      const raw = window.sessionStorage.getItem(draftKey)
+      if (raw) setForm(JSON.parse(raw))
+    } catch (_) { /* ignore corrupt draft */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  useEffect(() => {
+    try { window.sessionStorage.setItem(draftKey, JSON.stringify(form)) } catch (_) { /* quota/privacy */ }
+  }, [form, draftKey])
   const [saving, setSaving] = useState(false)
   // Part 5: CV enhancement state lives at the component top level
   // (not inside a JSX expression) so the hook call order is stable
@@ -1005,6 +1025,7 @@ function ProfileEditor({ profile, onSaved, openSection, onToggleSection, autoFil
   const handleReset = () => {
     if (!profile) return
     setForm(formFromProfile(profile))
+    try { window.sessionStorage.removeItem(draftKey) } catch (_) { /* ignore */ }
   }
 
   return (
