@@ -109,20 +109,13 @@ test.describe('Job URL destination: controlled direct links', () => {
     await page.getByRole('button', { name: /^Förbered$/ }).first().click()
     await expect(page.getByText('Ansökan förberedd')).toBeVisible({ timeout: 30_000 })
 
-    const direct = page.getByTestId('open-application-page')
-    // direct may still render as search source? Actually resolveApplicationUrl returns search source with url google? Wait resolveApplicationUrl: no jobUrl/externalId → google search source 'search'. But dashboard also computes searchFallback for isSearch and fallbackUrl overrides finalHref. The link still has data-testid open-application-page with data-url-source 'search'? Let's check: prepAppUrl source becomes 'search' (google). isSearch true. searchFallback maybe ledigajobb source fallback. fallbackUrl overrides href to ledigajobb search. data-url-source remains prepAppUrl source 'search'? data-url-source={prepAppUrl?.source} = 'search'. Hmm.
-
-    // The user wants honestly labelled search fallback. The link label should be 'Sök på Ledigajobb' or 'Sök jobbet', not 'Gå till ansökningssida'.
-    await expect(direct).toHaveCount(0).catch(() => {})
-    const fallback = page.getByTestId('open-application-page-fallback')
-    // fallback only renders when !prepAppUrl. But prepAppUrl exists (google). So fallback not rendered. Instead open-application-page renders with search fallback label.
     const link = page.getByTestId('open-application-page')
     await expect(link).toBeVisible()
     const label = (await link.innerText()).trim()
     expect(label).not.toBe('Gå till ansökningssida')
     const href = await link.getAttribute('href')
     expect(href).not.toContain('google.com/search?q=jobb')
-    // contains title/company in query somewhere
+    // The fallback search uses the selected job's title.
     expect(decodeURIComponent(href || '')).toContain('Säljare')
   })
 })

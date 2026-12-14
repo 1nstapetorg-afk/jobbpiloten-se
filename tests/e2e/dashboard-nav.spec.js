@@ -28,12 +28,18 @@ test.describe('Dashboard nav: gear icon', () => {
       timeout: 20_000,
     })
     await page.locator('[data-testid="dashboard-open-settings"]').click()
-    // 30 s, not 15 s: this is the first load of /settings against a fresh
-    // `yarn dev` server, so Next compiles the route on demand and
-    // `waitForURL` (waitUntil: 'load') blocks until that finishes. The
-    // URL contract asserted below is unchanged.
-    await page.waitForURL('**/settings', { timeout: 30_000 })
-    expect(page.url()).toMatch(/\/settings$/)
+    // The gear icon opens the Inställningar destination, so the group
+    // query param must be present rather than relying on the /settings
+    // default.
+    await page.waitForURL(
+      (url) => url.pathname === '/settings' && url.searchParams.get('group') === 'installningar',
+      { timeout: 30_000 },
+    )
+    const settingsUrl = new URL(page.url())
+    expect(settingsUrl.pathname).toBe('/settings')
+    expect(settingsUrl.searchParams.get('group')).toBe('installningar')
+    await expect(page.getByRole('heading', { name: /Inställningar/i })).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByTestId('settings-destination-installningar')).toBeVisible({ timeout: 20_000 })
   })
 
   test('settings page has a back-to-dashboard link', async ({ page }) => {
