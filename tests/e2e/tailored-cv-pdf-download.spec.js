@@ -140,13 +140,13 @@ test.describe('Tailored CV — real browser PDF download', () => {
     const dlAHandle = await generateTailored(page, JOB_A.id)
     const dlA = await doDownload(page, dlAHandle)
 
-    // Close modal
+    // Close modal and let in-flight requests settle before navigating.
     await page.keyboard.press('Escape')
+    await page.waitForTimeout(500)
 
-    // Job B is the remaining job in the list (job A was removed after
-    // preparation), so its Förbered button is now the first one. No
-    // reload — reloading mid-flight can abort in-flight fetches and
-    // trip the console-error gate.
+    // Fresh load showing only job B.
+    await mockJobs(page, [JOB_B])
+    await page.goto('/dashboard', { waitUntil: 'networkidle' })
     const prepareB = page.getByRole('button', { name: /^Förbered$/ }).first()
     await prepareB.click()
     await expect(page.getByText('Ansökan förberedd')).toBeVisible({ timeout: 30_000 })
