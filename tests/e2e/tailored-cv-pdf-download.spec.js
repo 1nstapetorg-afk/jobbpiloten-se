@@ -140,9 +140,11 @@ test.describe('Tailored CV — real browser PDF download', () => {
     const dlAHandle = await generateTailored(page, JOB_A.id)
     const dlA = await doDownload(page, dlAHandle)
 
-    // Close modal and let in-flight requests settle before navigating.
+    // Close modal and wait for it to be gone before navigating, so the
+    // navigation cannot abort in-flight requests or trip the console-error
+    // gate.
     await page.keyboard.press('Escape')
-    await page.waitForTimeout(500)
+    await expect(page.getByTestId('tailored-cv-modal')).toBeHidden()
 
     // Fresh load showing only job B.
     await mockJobs(page, [JOB_B])
@@ -151,6 +153,14 @@ test.describe('Tailored CV — real browser PDF download', () => {
     await prepareB.click()
     await expect(page.getByText('Ansökan förberedd')).toBeVisible({ timeout: 30_000 })
     const dlBHandle = await generateTailored(page, JOB_B.id)
+    // Wait for job B's generated result to be persisted and ready before
+    // downloading, instead of relying on a fixed sleep.
+    await expect.poll(async () => {
+      const res = await page.request.get(`/api/tailored-cv?jobId=${JOB_B.id}`)
+      if (!res.ok()) return 0
+      const json = await res.json().catch(() => ({}))
+      return json?.tailored?.pdfBase64?.length ?? 0
+    }, { timeout: 10_000, message: 'job B tailored CV must be persisted and ready' }).toBeGreaterThan(0)
     const dlB = await doDownload(page, dlBHandle)
 
     // Distinguishable: not byte-identical.
