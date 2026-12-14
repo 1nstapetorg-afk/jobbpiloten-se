@@ -31,6 +31,8 @@ import { tailorCv } from '@/lib/tailored-cv'
 import { evaluateRequirementMatch } from '@/lib/hard-requirements'
 import { renderCvPdf, cvFileName } from '@/lib/cv-pdf'
 import { trackEvent, captureError } from '@/lib/analytics'
+import { pdfBytesToBuffer } from '@/lib/pdf-bytes'
+import { acquireGenerationLock } from '@/lib/generation-lock'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -54,7 +56,7 @@ function toPublic(doc) {
     droppedClaims: doc.droppedClaims || [],
     requirementWarning: doc.requirementWarning || null,
     generatedAt: doc.updatedAt || doc.createdAt || null,
-    pdfBase64: doc.pdf ? Buffer.from(doc.pdf).toString('base64') : null,
+    pdfBase64: doc.pdf ? pdfBytesToBuffer(doc.pdf).toString('base64') : null,
   }
 }
 
@@ -197,62 +199,83 @@ export async function POST(request) {
     if (!job) return badRequest('job.id krävs.')
     const regenerate = body?.regenerate === true
 
-    const { db, profile } = await loadContext(userId)
-
-    // ---- cache hit: never regenerate on a re-render / revisit ----
-    if (!regenerate) {
-      const cached = await db.collection(COLLECTION).findOne({ clerkId: userId, jobId: job.id })
-      if (cached) {
-        return NextResponse.json({ ok: true, cached: true, tailored: toPublic(cached) })
-      }
+    const releaseLock = await acquireGenerationLock(`${userId}:${job.id}:${regenerate ? 'regen' : 'gen'}`)
+    let released = false
+    const releaseOnce = () => {
+      if (released) return
+      released = true
+      releaseLock()
     }
+    let skipFinallyRelease = false
+    try {
+      const { db, profile } = await loadContext(userId)
 
-    const wantsStream = String(request.headers.get('accept') || '').includes('application/x-ndjson')
-    if (!wantsStream) {
-      const stages = []
-      let result = null
-      for await (const event of runPipeline({ db, profile, job, userId })) {
-        if (event.type === 'stage') stages.push(event.stage)
-        if (event.type === 'result') result = event
-      }
-      if (!result || !result.ok) {
-        // No CV is a normal state, not an error: the dashboard renders
-        // the upload prompt. 200 keeps client error handling honest.
-        return NextResponse.json({
-          ok: false,
-          reason: result?.reason || 'not_generated',
-          stages,
-        })
-      }
-      return NextResponse.json({ ok: true, cached: false, stages, tailored: result.tailored })
-    }
-
-    const encoder = new TextEncoder()
-    const stream = new ReadableStream({
-      async start(controller) {
-        try {
-          for await (const event of runPipeline({ db, profile, job, userId })) {
-            controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`))
-          }
-        } catch (err) {
-          captureError(err, { route: 'tailored-cv:POST:stream' })
-          controller.enqueue(
-            encoder.encode(
-              `${JSON.stringify({ type: 'result', ok: false, reason: 'generation_failed' })}\n`,
-            ),
-          )
-        } finally {
-          controller.close()
+      // ---- cache hit: never regenerate on a re-render / revisit ----
+      if (!regenerate) {
+        const cached = await db.collection(COLLECTION).findOne({ clerkId: userId, jobId: job.id })
+        if (cached) {
+          releaseOnce()
+          return NextResponse.json({ ok: true, cached: true, tailored: toPublic(cached) })
         }
-      },
-    })
-    return new Response(stream, {
-      headers: {
-        'Content-Type': 'application/x-ndjson; charset=utf-8',
-        'Cache-Control': 'no-store',
-        'X-Accel-Buffering': 'no',
-      },
-    })
+      }
+
+      const wantsStream = String(request.headers.get('accept') || '').includes('application/x-ndjson')
+      if (!wantsStream) {
+        const stages = []
+        let result = null
+        for await (const event of runPipeline({ db, profile, job, userId })) {
+          if (event.type === 'stage') stages.push(event.stage)
+          if (event.type === 'result') result = event
+        }
+        if (!result || !result.ok) {
+          // No CV is a normal state, not an error: the dashboard renders
+          // the upload prompt. 200 keeps client error handling honest.
+          releaseOnce()
+          return NextResponse.json({
+            ok: false,
+            reason: result?.reason || 'not_generated',
+            stages,
+          })
+        }
+        releaseOnce()
+        return NextResponse.json({ ok: true, cached: false, stages, tailored: result.tailored })
+      }
+
+      skipFinallyRelease = true
+      const encoder = new TextEncoder()
+      const stream = new ReadableStream({
+        async start(controller) {
+          try {
+            for await (const event of runPipeline({ db, profile, job, userId })) {
+              controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`))
+            }
+          } catch (err) {
+            captureError(err, { route: 'tailored-cv:POST:stream' })
+            controller.enqueue(
+              encoder.encode(
+                `${JSON.stringify({ type: 'result', ok: false, reason: 'generation_failed' })}\n`,
+              ),
+            )
+          } finally {
+            controller.close()
+            releaseOnce()
+          }
+        },
+      })
+      return new Response(stream, {
+        headers: {
+          'Content-Type': 'application/x-ndjson; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'X-Accel-Buffering': 'no',
+        },
+      })
+    } catch (err) {
+      releaseOnce()
+      captureError(err, { route: 'tailored-cv:POST' })
+      return NextResponse.json({ ok: false, error: 'Kunde inte skapa CV:t.' }, { status: 500 })
+    } finally {
+      if (!skipFinallyRelease) releaseOnce()
+    }
   } catch (err) {
     captureError(err, { route: 'tailored-cv:POST' })
     return NextResponse.json({ ok: false, error: 'Kunde inte skapa CV:t.' }, { status: 500 })

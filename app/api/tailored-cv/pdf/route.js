@@ -12,6 +12,7 @@ import { NextResponse } from 'next/server'
 import { requireAuth } from '@/lib/auth'
 import { getDb } from '@/lib/mongo'
 import { trackEvent } from '@/lib/analytics'
+import { pdfBytesToBuffer } from '@/lib/pdf-bytes'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -29,9 +30,16 @@ export async function GET(request) {
     if (!doc || !doc.pdf) {
       return NextResponse.json({ ok: false, reason: 'not_generated' }, { status: 404 })
     }
+    let pdfBuffer
+    try {
+      pdfBuffer = pdfBytesToBuffer(doc.pdf)
+    } catch (err) {
+      console.error('[tailored-cv/pdf] invalid stored pdf:', err?.message || err)
+      return NextResponse.json({ ok: false, reason: 'corrupt_pdf' }, { status: 500 })
+    }
     trackEvent('tailored_cv_downloaded', { jobId })
     const fileName = doc.fileName || 'jobbpiloten-cv.pdf'
-    return new Response(Buffer.from(doc.pdf), {
+    return new Response(pdfBuffer, {
       status: 200,
       headers: {
         'Content-Type': 'application/pdf',

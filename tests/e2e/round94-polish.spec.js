@@ -68,14 +68,18 @@ test.describe('Round-94: single profile avatar + dropdown menu', () => {
     })
     await page.getByTestId('dashboard-header-greeting').click()
     await page.getByRole('menuitem', { name: /Inställningar/i }).click()
-    // Generous timeout: the menu Link performs a soft navigation whose
-    // RSC fetch waits on Next dev's ON-DEMAND compile of the huge
-    // /settings route (cold-compile measured at ~20s+, see the skeleton
-    // test below). 15s flakes on a freshly booted dev server; 60s still
-    // fails fast on a genuinely dead Link (the RSC request resolves or
-    // errors quickly once the route is warm).
-    await page.waitForURL('**/settings', { timeout: 60_000 })
-    expect(page.url()).toMatch(/\/settings$/)
+    // The avatar menu links to the Inställningar destination, which
+    // carries the group query param so the settings page opens the
+    // Inställningar group (not the Profil group).
+    await page.waitForURL(
+      (url) => url.pathname === '/settings' && url.searchParams.get('group') === 'installningar',
+      { timeout: 60_000 },
+    )
+    const instUrl = new URL(page.url())
+    expect(instUrl.pathname).toBe('/settings')
+    expect(instUrl.searchParams.get('group')).toBe('installningar')
+    await expect(page.getByRole('heading', { name: /Inställningar/i })).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByTestId('settings-destination-installningar')).toBeVisible({ timeout: 20_000 })
   })
 })
 

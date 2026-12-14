@@ -256,7 +256,7 @@ test.describe('Skräddarsytt CV — generation and preview', () => {
     const prompt = page.getByTestId('tailored-cv-no-cv-prompt')
     await expect(prompt).toBeVisible({ timeout: 30_000 })
     await expect(prompt).toContainText(/Ladda upp ditt CV/i)
-    await expect(page.getByTestId('tailored-cv-no-cv-cta')).toHaveAttribute('href', '/settings')
+    await expect(page.getByTestId('tailored-cv-no-cv-cta')).toHaveAttribute('href', '/settings?group=profil&section=career')
   })
 })
 

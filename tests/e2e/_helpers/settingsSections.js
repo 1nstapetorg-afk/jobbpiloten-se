@@ -19,20 +19,22 @@ import { expect } from '@playwright/test'
  * the section is collapsed. Clicking an already-open header would
  * collapse it and break the very interaction the caller is about to do.
  */
-export const SETTINGS_SECTION_IDS = [
-  'profil',
-  'personal',
-  'career',
-  'autofill',
-  'prenumeration',
-  'aviseringar',
-  'ai',
-  'sprak',
-  'data',
-]
+export const PROFIL_SECTIONS = ['profil', 'personal', 'career', 'autofill']
+export const SETTINGS_SECTIONS = ['prenumeration', 'aviseringar', 'ai', 'sprak', 'data']
+export const SETTINGS_SECTION_IDS = [...PROFIL_SECTIONS, ...SETTINGS_SECTIONS]
 
 export async function openSettingsSection(page, sectionId) {
+  const isSettingsGroup = SETTINGS_SECTIONS.includes(sectionId)
+  const destTestId = isSettingsGroup
+    ? 'settings-destination-installningar'
+    : 'settings-destination-profil'
   const header = page.getByTestId(`settings-section-${sectionId}`)
+  // The settings page splits sections into two destinations (Profil /
+  // Inställningar). Switch to the right destination first so the section
+  // header is actually rendered (hidden groups are not interactable).
+  if (!(await header.isVisible().catch(() => false))) {
+    await page.getByTestId(destTestId).click()
+  }
   // Headers only mount once /api/profile resolves (the page renders a
   // skeleton first), so wait for the header, not just the navigation.
   await header.waitFor({ state: 'visible', timeout: 20_000 })

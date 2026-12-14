@@ -106,14 +106,17 @@ function isValidJobUrl(url) {
 
 function resolveApplicationUrl(app) {
   if (!app) return null
+  // Direct, validated application/listing URL wins over the
+  // constructed Platsbanken fallback so an available direct link is
+  // never replaced by a search or a listing page.
+  if (app.jobUrl && isValidJobUrl(app.jobUrl)) {
+    return { url: app.jobUrl, source: 'direct' }
+  }
   if (app.externalId) {
     return {
       url: `https://arbetsformedlingen.se/platsbanken/annonser/${app.externalId}`,
       source: 'platsbanken',
     }
-  }
-  if (app.jobUrl && isValidJobUrl(app.jobUrl)) {
-    return { url: app.jobUrl, source: 'direct' }
   }
   const q = `${app.title || ''} ${app.company || ''}`.trim()
   if (!q) return null
@@ -192,8 +195,8 @@ const SOURCE_FALLBACKS = [
     className: 'border-emerald-300 text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800',
     title: 'Ingen direktlank hittades -- oppnar Ledigajobb.se med jobbets titel + foretag',
     buildUrl: ({ app, profile }) => buildLedigaJobbSearchUrl({
-      query: (profile && Array.isArray(profile.jobTitles) && profile.jobTitles[0]) || (app && app.title) || '',
-      location: (profile && Array.isArray(profile.locations) && profile.locations[0]) || '',
+      query: (app && app.title) || (profile && Array.isArray(profile.jobTitles) && profile.jobTitles[0]) || '',
+      location: (app && app.location) || (profile && Array.isArray(profile.locations) && profile.locations[0]) || '',
     }),
   },
   {
@@ -207,8 +210,8 @@ const SOURCE_FALLBACKS = [
     className: 'border-violet-300 text-violet-700 hover:bg-violet-50 hover:text-violet-800',
     title: 'Ingen direktlank hittades -- oppnar Jobbland.se med jobbets titel + foretag',
     buildUrl: ({ app, profile }) => buildJobblandSearchUrl({
-      query: (profile && Array.isArray(profile.jobTitles) && profile.jobTitles[0]) || (app && app.title) || '',
-      location: (profile && Array.isArray(profile.locations) && profile.locations[0]) || '',
+      query: (app && app.title) || (profile && Array.isArray(profile.jobTitles) && profile.jobTitles[0]) || '',
+      location: (app && app.location) || (profile && Array.isArray(profile.locations) && profile.locations[0]) || '',
     }),
   },
   {
@@ -224,14 +227,14 @@ const SOURCE_FALLBACKS = [
     buildUrl: ({ app, profile }) => {
       const profileTitle = (profile && Array.isArray(profile.jobTitles) && profile.jobTitles[0]) || ''
       const profileLocation = (profile && Array.isArray(profile.locations) && profile.locations[0]) || ''
-      // Spread profile + app so profile.jobTitles[0] wins over app.title (so a user whose
-      // profile preferences are set gets a clean Google search even when the application
-      // row has only a stub title).
+      // Prefer the selected job's title/company so the search query
+      // matches the job the user is actually viewing. Profile values
+      // are only a fallback when the job carries no title.
       return buildGoogleSearchUrl({
         ...app,
-        title: profileTitle || (app && app.title) || '',
+        title: (app && app.title) || profileTitle || '',
         company: (app && app.company) || '',
-        location: profileLocation || (app && app.location) || '',
+        location: (app && app.location) || profileLocation || '',
       })
     },
   },
@@ -357,10 +360,14 @@ function DashboardContent() {
   // Tailored CV: per-job cache, streamed generation stages, preview and
   // the "requirements not met" guard. See hooks/useTailoredCv.js.
   const tailored = useTailoredCv()
+  const assistantInFlightRef = useRef(false)
+  const assistantRunIdRef = useRef(0)
   // The assistant-created application carries the job id slightly
   // differently from a job card (jobId / externalId / id), so resolve
   // the tailored doc from whichever id this prep flow has.
-  const prepTailoredJobId = prepJob?.id
+  const prepTailoredJobId = prepApplication?.tailoredJobId
+    || prepJob?.tailoredJobId
+    || prepJob?.id
     || prepApplication?.jobId
     || prepApplication?.externalId
     || prepApplication?.id
@@ -728,6 +735,25 @@ function DashboardContent() {
         // has them empty (e.g. an account created before this fix).
         setPrepProfile(mergeProfileWithUser(profile, user))
         setShowPrep(true)
+        // Anpassat CV: reuse the same pipeline for the prepared job.
+        const app = json.application || {}
+        const tailoredJobId = app.tailoredJobId || app.jobId || app.externalId || app.id
+        if (tailoredJobId && (app.title || app.company)) {
+          const cached = tailored.docs[String(tailoredJobId)]
+          if (cached) {
+            toast.success('Använder sparat Anpassat CV')
+          }
+          await tailored.generate({
+            id: tailoredJobId,
+            title: app.title,
+            company: app.company,
+            location: app.location,
+            description: app.description,
+            url: app.jobUrl || app.url,
+            source: app.source,
+            externalId: app.externalId,
+          })
+        }
         // Round-89 — Plausible funnel event: an AI cover letter was
         // generated for a job (the apply-now response carries it).
         trackPlausible('cover_letter_generated')
@@ -995,11 +1021,15 @@ function DashboardContent() {
   }
 
   const runAssistant = async () => {
+    if (assistantInFlightRef.current) return
+    assistantInFlightRef.current = true
+    const runId = ++assistantRunIdRef.current
     setApplying(true)
     try {
       const res = await fetch('/api/apply-now', { method: 'POST', headers: { 'Content-Type': 'application/json' } })
       // Round-80 / Bug 2: guard — a non-JSON response must not crash.
       const json = await readJsonSafely(res)
+      if (runId !== assistantRunIdRef.current) return
       if (json.ok) {
         setPrepApplication(json.application)
         // Bug #4 — same merge as in openPrepModal: pulls Clerk email/name
@@ -1007,16 +1037,19 @@ function DashboardContent() {
         // document had them blank at onboarding time.
         setPrepProfile(mergeProfileWithUser(profile, user))
         setShowPrep(true)
-        await load()
         // "Skräddarsytt CV per ansökan": the assistant's job card also
         // gets its own tailored CV, generated once and cached per jobId.
         // The full-screen overlay renders the real pipeline stages the
         // stream emits. A missing uploaded CV is NOT an error — the hook
         // surfaces the upload prompt instead.
         const app = json.application || {}
-        const tailoredJobId = app.jobId || app.externalId || app.id
+        const tailoredJobId = app.tailoredJobId || app.jobId || app.externalId || app.id
         if (tailoredJobId && (app.title || app.company)) {
-          tailored.generate({
+          const cached = tailored.docs[String(tailoredJobId)]
+          if (cached) {
+            toast.success('Använder sparat Anpassat CV')
+          }
+          await tailored.generate({
             id: tailoredJobId,
             title: app.title,
             company: app.company,
@@ -1027,13 +1060,21 @@ function DashboardContent() {
             externalId: app.externalId,
           })
         }
+        await load()
+        // Round-89 — Plausible funnel event: an AI cover letter was
+        // generated for a job (the apply-now response carries it).
+        trackPlausible('cover_letter_generated')
+        setAvailableJobs(prev => prev.filter(j => j.id !== (app.jobId || app.id)))
       } else {
         toast.error(json.error || 'Oj, något gick fel')
       }
     } catch (e) {
       toast.error(t('common.errorGeneric', { msg: e.message }))
     }
-    setApplying(false)
+    if (runId === assistantRunIdRef.current) {
+      setApplying(false)
+      assistantInFlightRef.current = false
+    }
   }
 
   const downloadReport = () => {
@@ -1551,14 +1592,14 @@ function DashboardContent() {
             </Link>
             <div className="flex items-center gap-3">
               <Link
-                href="/settings"
+                href="/settings?group=installningar"
                 data-testid="dashboard-open-settings"
                 aria-label={t('dashboard.openSettings')}
                 // Round-94 (Task 1C): hover-prefetch — warm the /settings
                 // route while the user's pointer is already over the link
                 // so navigation feels instant (Next prefetches the RSC
                 // payload; no fetch on click).
-                onMouseEnter={() => router.prefetch('/settings')}
+                onMouseEnter={() => router.prefetch('/settings?group=installningar')}
                 className="inline-flex items-center justify-center w-9 h-9 rounded-md text-slate-500 hover:text-slate-900 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 transition-colors"
                 title={t('settings.pageTitle')}
               >
@@ -1979,7 +2020,7 @@ function DashboardContent() {
                     <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">{t('tailoredCv.noCvBody')}</p>
                     <div className="mt-2 flex items-center gap-2">
                       <Link
-                        href="/settings"
+                        href="/settings?group=profil&section=career"
                         onClick={() => tailored.clearMissingCv()}
                         data-testid="tailored-cv-no-cv-cta"
                         className="inline-flex items-center h-8 px-3 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold"
@@ -2301,7 +2342,7 @@ function DashboardContent() {
                               onClick={() => openPrepModal(job)}
                               className="shrink-0 bg-indigo-600 hover:bg-indigo-700 text-white transition-all hover:scale-[1.03] active:scale-[0.97]"
                             >
-                              {applyingJobId === job.id ? <><Loader2 className="w-3 h-3 mr-1 animate-spin" /> {t('dashboard.preparing')}</> : <><ExternalLink className="w-3 h-3 mr-1" /> {t('dashboard.goToApplicationButton')}</>}
+                              {applyingJobId === job.id ? <><Loader2 className="w-3 h-3 mr-1 animate-spin" /> {t('dashboard.preparing')}</> : <><Rocket className="w-3 h-3 mr-1" /> {t('dashboard.prepare')}</>}
                             </Button>
                           </motion.div>
                         ))}
@@ -2372,7 +2413,7 @@ function DashboardContent() {
                 <div
                   role="tablist"
                   aria-label={t('dashboard.filterApplications')}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1 self-start sm:self-auto"
+                  className="flex flex-wrap items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1 self-start sm:self-auto"
                 >
                   {FILTERS.map(f => {
                     const count = apps.filter(f.match).length
@@ -2573,7 +2614,7 @@ function DashboardContent() {
             setRegenerating(false)
           }
         }}>
-          <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+          <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto overflow-x-hidden break-words">
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2">
                 <Briefcase className="w-5 h-5 text-indigo-600" />
@@ -2586,12 +2627,12 @@ function DashboardContent() {
             {prepApplication && prepProfile && (
               <div className="space-y-5">
                 {/* Job info */}
-                <div className="rounded-lg border border-slate-200 p-4 bg-slate-50">
-                  <div className="grid grid-cols-2 gap-2 text-sm">
-                    <div><span className="font-medium">{t('dashboard.labelCompany')}</span> {prepApplication.company}</div>
-                    <div><span className="font-medium">Titel:</span> {prepApplication.title}</div>
-                    <div><span className="font-medium">Ort:</span> {prepApplication.location}</div>
-                    <div><span className="font-medium">{t('dashboard.labelSource')}</span> {prepApplication.source}</div>
+                <div className="rounded-lg border border-slate-200 p-4 bg-slate-50 min-w-0">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm min-w-0">
+                    <div className="min-w-0 break-words"><span className="font-medium">{t('dashboard.labelCompany')}</span> {prepApplication.company}</div>
+                    <div className="min-w-0 break-words"><span className="font-medium">Titel:</span> {prepApplication.title}</div>
+                    <div className="min-w-0 break-words"><span className="font-medium">Ort:</span> {prepApplication.location}</div>
+                    <div className="min-w-0 break-words"><span className="font-medium">{t('dashboard.labelSource')}</span> {prepApplication.source}</div>
                   </div>
                 </div>
 
@@ -2634,7 +2675,7 @@ function DashboardContent() {
                         : <><Sparkles className="w-3 h-3 mr-1" /> Skriv nytt brev</>}
                     </Button>
                   </div>
-                  <div className="whitespace-pre-wrap text-sm leading-relaxed text-slate-800 font-serif bg-white border rounded-lg p-4">
+                  <div className="whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-800 font-serif bg-white border rounded-lg p-4 min-w-0 [overflow-wrap:anywhere]">
                     {prepApplication.coverLetter}
                   </div>
                 </div>
@@ -2853,7 +2894,7 @@ function DashboardContent() {
 
         {/* View Cover Letter Dialog */}
         <Dialog open={!!showLetter} onOpenChange={(o) => !o && setShowLetter(null)}>
-          <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+          <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto overflow-x-hidden break-words">
             <DialogHeader><DialogTitle>{showLetter?.company} — {showLetter?.title}</DialogTitle><DialogDescription>Förberedd {showLetter && fmtDate(showLetter.appliedAt)}</DialogDescription></DialogHeader>
             <div className="rounded-lg bg-slate-50 border p-4 whitespace-pre-wrap text-sm leading-relaxed font-serif">
               <TypewriterReveal text={showLetter?.coverLetter || ''} />

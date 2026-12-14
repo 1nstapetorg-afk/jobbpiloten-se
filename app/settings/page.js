@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, memo } from 'react'
 // `useCallback` is used by the page-level `load` callback to keep
 // the `useEffect([isLoaded, load])` dependency stable.
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { useUser } from '@/hooks/useAuth'
 import { motion } from 'framer-motion'
 import { toast } from 'sonner'
@@ -850,14 +850,34 @@ function ProfileEditor({ profile, onSaved, openSection, onToggleSection, autoFil
   // The coercion `profile -> form` shape lives in `formFromProfile` so
   // the `useState` initializer and `handleReset` cannot drift apart.
   const [form, setForm] = useState(() => formFromProfile(profile))
+  const draftKey = 'jobbpiloten.settings.draft:' + String(profile?.clerkId || profile?.id || 'anon')
   // Sync form state when the profile reference changes (e.g. after a
   // successful save triggers load() which fetches the updated profile).
   // This clears the "osparade ändringar" indicator so the user sees the
   // save took effect — without this, buildPatch(profile, form) would
   // still see differences because the form state was captured at mount.
+  const profileSyncedRef = useRef(false)
   useEffect(() => {
+    if (!profileSyncedRef.current) {
+      profileSyncedRef.current = true
+      return
+    }
     setForm(formFromProfile(profile))
+    try { window.sessionStorage.removeItem(draftKey) } catch (_) { /* ignore */ }
   }, [profile])
+  // Preserve unsaved edits across group switches / remounts: a tab-scoped
+  // draft is restored on mount after the profile sync, and kept up to date
+  // as the user types. Cleared on a successful save (above) and Reset.
+  useEffect(() => {
+    try {
+      const raw = window.sessionStorage.getItem(draftKey)
+      if (raw) setForm(JSON.parse(raw))
+    } catch (_) { /* ignore corrupt draft */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  useEffect(() => {
+    try { window.sessionStorage.setItem(draftKey, JSON.stringify(form)) } catch (_) { /* quota/privacy */ }
+  }, [form, draftKey])
   const [saving, setSaving] = useState(false)
   // Part 5: CV enhancement state lives at the component top level
   // (not inside a JSX expression) so the hook call order is stable
@@ -1005,6 +1025,7 @@ function ProfileEditor({ profile, onSaved, openSection, onToggleSection, autoFil
   const handleReset = () => {
     if (!profile) return
     setForm(formFromProfile(profile))
+    try { window.sessionStorage.removeItem(draftKey) } catch (_) { /* ignore */ }
   }
 
   return (
@@ -2847,6 +2868,28 @@ export default function SettingsPage() {
   const t = useT()
   const { isLoaded } = useUser()
   const router = useRouter()
+  const searchParams = useSearchParams()
+  const PROFIL_SECTIONS = ['profil', 'personal', 'career', 'autofill']
+  const SETTINGS_SECTIONS = ['prenumeration', 'aviseringar', 'ai', 'sprak', 'data']
+  const requestedSection = searchParams.get('section') || searchParams.get('open') || ''
+  const requestedGroup = (searchParams.get('group') || searchParams.get('tab') || '').toLowerCase()
+  const [hash, setHash] = useState('')
+  useEffect(() => {
+    const update = () => setHash(window.location.hash || '')
+    update()
+    window.addEventListener('hashchange', update)
+    return () => window.removeEventListener('hashchange', update)
+  }, [])
+  const activeGroup = useMemo(() => {
+    if (requestedGroup === 'installningar' || requestedGroup === 'settings' || requestedGroup === 'inställningar') return 'installningar'
+    if (requestedGroup === 'profil' || requestedGroup === 'profile') return 'profil'
+    const h = hash.replace(/^#/, '')
+    if (h === 'installningar' || h === 'settings') return 'installningar'
+    if (h === 'profil' || h === 'profile') return 'profil'
+    if (requestedSection && SETTINGS_SECTIONS.includes(requestedSection)) return 'installningar'
+    if (requestedSection && PROFIL_SECTIONS.includes(requestedSection)) return 'profil'
+    return 'profil'
+  }, [requestedGroup, hash, requestedSection])
   const [profile, setProfile] = useState(null)
   const [subscription, setSubscription] = useState(null)
   const [pushActive, setPushActive] = useState(false)
@@ -2874,12 +2917,19 @@ export default function SettingsPage() {
   const [openSection, setOpenSection] = useState('profil')
   const sectionHydrated = useRef(false)
   useEffect(() => {
+    const sec = (requestedSection || hash.replace(/^#/, '')).trim()
+    const all = [...PROFIL_SECTIONS, ...SETTINGS_SECTIONS]
+    if (sec && all.includes(sec)) {
+      setOpenSection(sec)
+      sectionHydrated.current = true
+      return
+    }
     try {
       const saved = window.localStorage.getItem(SETTINGS_OPEN_SECTION_KEY)
       if (saved !== null) setOpenSection(saved)
     } catch (_) { /* private mode / storage disabled */ }
     sectionHydrated.current = true
-  }, [])
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!sectionHydrated.current) return
     try {
@@ -2889,6 +2939,18 @@ export default function SettingsPage() {
   const toggleSection = useCallback((id) => {
     setOpenSection((prev) => (prev === id ? '' : id))
   }, [])
+
+  // Keep the open accordion aligned with the active destination group so
+  // a direct link / group switch lands on a visible section instead of
+  // collapsing everything.
+  useEffect(() => {
+    if (activeGroup === 'profil' && !PROFIL_SECTIONS.includes(openSection)) {
+      setOpenSection('profil')
+    }
+    if (activeGroup === 'installningar' && !SETTINGS_SECTIONS.includes(openSection)) {
+      setOpenSection(SETTINGS_SECTIONS[0])
+    }
+  }, [activeGroup]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const load = useCallback(async () => {
     try {
@@ -3219,7 +3281,23 @@ export default function SettingsPage() {
               rendered by ProfileEditor, which owns the shared form state
               and the save row), then Prenumeration, Aviseringar,
               AI-skydd, Språk and Data & exporter. */}
-          <div className="mb-6 space-y-3" data-testid="settings-accordion">
+          <nav data-testid="settings-destination-nav" className="mb-6 flex gap-2" aria-label="Destination">
+            <Link
+              href="/settings?group=profil"
+              data-testid="settings-destination-profil"
+              className={activeGroup === 'profil' ? 'inline-flex items-center h-9 px-4 rounded-md bg-indigo-600 text-white text-sm font-semibold' : 'inline-flex items-center h-9 px-4 rounded-md border border-slate-200 bg-white text-slate-700 text-sm font-semibold hover:bg-slate-50'}
+            >
+              Profil
+            </Link>
+            <Link
+              href="/settings?group=installningar"
+              data-testid="settings-destination-installningar"
+              className={activeGroup === 'installningar' ? 'inline-flex items-center h-9 px-4 rounded-md bg-indigo-600 text-white text-sm font-semibold' : 'inline-flex items-center h-9 px-4 rounded-md border border-slate-200 bg-white text-slate-700 text-sm font-semibold hover:bg-slate-50'}
+            >
+              Inställningar
+            </Link>
+          </nav>
+          <div className="mb-6 space-y-3" data-testid="settings-accordion" hidden={activeGroup !== 'profil'}>
             {profile ? (
               <ProfileEditor
                 key={profile.clerkId || profile.id || 'profile'}
@@ -3259,6 +3337,7 @@ export default function SettingsPage() {
             )}
           </div>
 
+          <div hidden={activeGroup !== 'installningar'}>
           {/* Prenumeration */}
           <div className="mb-6">
             <SettingsSection
@@ -3415,6 +3494,7 @@ export default function SettingsPage() {
                 </div>
               </div>
             </SettingsSection>
+          </div>
           </div>
 
           {/* Footer light */}
