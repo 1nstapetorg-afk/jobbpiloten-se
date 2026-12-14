@@ -1996,7 +1996,7 @@ function DashboardContent() {
                     <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">{t('tailoredCv.noCvBody')}</p>
                     <div className="mt-2 flex items-center gap-2">
                       <Link
-                        href="/settings"
+                        href="/settings?group=profil&section=career"
                         onClick={() => tailored.clearMissingCv()}
                         data-testid="tailored-cv-no-cv-cta"
                         className="inline-flex items-center h-8 px-3 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold"
