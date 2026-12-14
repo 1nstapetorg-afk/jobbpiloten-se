@@ -82,7 +82,7 @@ async function doDownload(page, downloadHandle) {
     page.waitForEvent('download'),
     downloadHandle.click(),
   ])
-  expect(download.failure()).toBeNull()
+  expect(await download.failure()).toBeNull()
   const suggested = download.suggestedFilename()
   expect(suggested).toMatch(/\.pdf$/i)
   expect(suggested).not.toMatch(/[<>:"/\\|?*]/)
