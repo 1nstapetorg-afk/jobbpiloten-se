@@ -9,7 +9,7 @@ name: lighthouse
 # temporary-public-storage URL printed in the job log.
 #
 # Architecture mirrors .github/workflows/e2e.yml:
-#   • Node 20 + Yarn 1.22 (packageManager pin in package.json).
+#   • Node 24 + Yarn 1.22 (packageManager pin in package.json).
 #   • Mongo 7 service container — the dashboard route reads the demo
 #     user's profile from Mongo, so the audit would otherwise redirect
 #     to /onboarding.
@@ -74,7 +74,7 @@ jobs:
       - name: Setup Node + Yarn
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: '24'
           cache: yarn
 
       - name: Install dependencies
