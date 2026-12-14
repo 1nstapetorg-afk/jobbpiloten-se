@@ -1803,6 +1803,8 @@ export async function POST(req, ctx) {
         // Platsbanken fallback URL (https://arbetsformedlingen.se/platsbanken/annonser/<id>)
         // when the scraper couldn't resolve a direct application link.
         externalId: job.externalId || null,
+        jobId: job.id,
+        tailoredJobId: job.id,
         status: 'prepared',
         appliedAt: new Date(),
         method: 'AI-assistent (förberedd)',

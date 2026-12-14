@@ -90,7 +90,7 @@ export function useTailoredCv() {
   // Requirements notice: { job, warning, resume: fn }
   const [requirementNotice, setRequirementNotice] = useState(null)
   const [dismissed, setDismissed] = useState(() => readDismissed())
-  const inFlight = useRef(new Set())
+  const inFlight = useRef(new Map())
 
   useEffect(() => { setDismissed(readDismissed()) }, [])
 
@@ -117,100 +117,107 @@ export function useTailoredCv() {
   const generate = useCallback(async (job, opts = {}) => {
     const jobId = String(job?.id || job?.jobId || '').trim()
     if (!jobId) return null
-    if (inFlight.current.has(jobId)) return null
-    inFlight.current.add(jobId)
 
     // Cache-first: a re-render / revisit NEVER regenerates.
     if (!opts.regenerate && docs[jobId]) {
-      inFlight.current.delete(jobId)
       if (opts.openModal) setPreview(docs[jobId])
       return docs[jobId]
     }
 
-    setOverlay({
-      open: true,
-      items: [{
-        jobId,
-        title: job.title || '',
-        company: job.company || '',
-        stage: 'reading',
-        status: 'running',
-      }],
-    })
+    const flightKey = `${jobId}:${opts.regenerate ? 'regen' : 'gen'}`
+    const existing = inFlight.current.get(flightKey)
+    if (existing) {
+      const doc = await existing
+      if (doc && opts.openModal) setPreview(doc)
+      return doc
+    }
 
-    try {
-      const res = await fetch('/api/tailored-cv', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/x-ndjson',
-        },
-        body: JSON.stringify({
-          regenerate: opts.regenerate === true,
-          job: {
-            id: jobId,
-            title: job.title,
-            company: job.company,
-            location: job.location,
-            description: job.description,
-            url: job.url || job.jobUrl,
-            source: job.source,
-            externalId: job.externalId,
-          },
-        }),
+    const run = (async () => {
+      setOverlay({
+        open: true,
+        items: [{
+          jobId,
+          title: job.title || '',
+          company: job.company || '',
+          stage: 'reading',
+          status: 'running',
+        }],
       })
 
-      if (res.status === 401) {
+      try {
+        const res = await fetch('/api/tailored-cv', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/x-ndjson',
+          },
+          body: JSON.stringify({
+            regenerate: opts.regenerate === true,
+            job: {
+              id: jobId,
+              title: job.title,
+              company: job.company,
+              location: job.location,
+              description: job.description,
+              url: job.url || job.jobUrl,
+              source: job.source,
+              externalId: job.externalId,
+            },
+          }),
+        })
+
+        if (res.status === 401) {
+          setOverlay((prev) => ({
+            ...prev,
+            items: prev.items.map((i) => ({ ...i, status: 'error' })),
+          }))
+          return null
+        }
+
+        let finalDoc = null
+        let failureReason = null
+        await consumeNdjson(res, (event) => {
+          if (event.type === 'stage') setOverlayStage(jobId, event.stage)
+          if (event.type === 'result') {
+            if (event.ok && event.tailored) {
+              finalDoc = event.tailored
+              setOverlayStage(jobId, 'ready', 'done')
+            } else {
+              failureReason = event.reason || 'failed'
+              setOverlayStage(jobId, event.stage || 'ready', 'error')
+            }
+          }
+        })
+
+        if (finalDoc) {
+          setDocs((prev) => ({ ...prev, [jobId]: finalDoc }))
+          if (opts.openModal) setPreview(finalDoc)
+          setTimeout(() => setOverlay({ open: false, items: [] }), 900)
+          return finalDoc
+        }
+
+        setTimeout(() => setOverlay({ open: false, items: [] }), 400)
+        if (failureReason === 'no_cv') {
+          setMissingCvJob(job)
+          return null
+        }
+        return null
+      } catch (err) {
+        console.error('[tailored-cv] generation failed', err)
         setOverlay((prev) => ({
           ...prev,
           items: prev.items.map((i) => ({ ...i, status: 'error' })),
         }))
+        setTimeout(() => setOverlay({ open: false, items: [] }), 600)
         return null
       }
+    })()
 
-      let finalDoc = null
-      let failureReason = null
-      await consumeNdjson(res, (event) => {
-        if (event.type === 'stage') setOverlayStage(jobId, event.stage)
-        if (event.type === 'result') {
-          if (event.ok && event.tailored) {
-            finalDoc = event.tailored
-            setOverlayStage(jobId, 'ready', 'done')
-          } else {
-            failureReason = event.reason || 'failed'
-            setOverlayStage(jobId, event.stage || 'ready', 'error')
-          }
-        }
-      })
-
-      if (finalDoc) {
-        setDocs((prev) => ({ ...prev, [jobId]: finalDoc }))
-        if (opts.openModal) setPreview(finalDoc)
-        // Keep the completed checklist visible briefly so the user sees
-        // the final "Klart för avsändning" stage, then close. The delay
-        // is presentation only — every stage above came from a real
-        // server event.
-        setTimeout(() => setOverlay({ open: false, items: [] }), 900)
-        return finalDoc
-      }
-
-      setTimeout(() => setOverlay({ open: false, items: [] }), 400)
-      if (failureReason === 'no_cv') {
-        setMissingCvJob(job)
-        return null
-      }
-      return null
-    } catch (err) {
-      console.error('[tailored-cv] generation failed', err)
-      setOverlay((prev) => ({
-        ...prev,
-        items: prev.items.map((i) => ({ ...i, status: 'error' })),
-      }))
-      setTimeout(() => setOverlay({ open: false, items: [] }), 600)
-      return null
-    } finally {
-      inFlight.current.delete(jobId)
-    }
+    inFlight.current.set(flightKey, run)
+    run.finally(() => inFlight.current.delete(flightKey))
+    const doc = await run
+    if (doc && opts.openModal) setPreview(doc)
+    return doc
   }, [docs, setOverlayStage])
 
   /** Load a cached CV (no generation) and open the preview modal. */

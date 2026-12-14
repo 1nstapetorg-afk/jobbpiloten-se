@@ -360,7 +360,9 @@ function DashboardContent() {
   // The assistant-created application carries the job id slightly
   // differently from a job card (jobId / externalId / id), so resolve
   // the tailored doc from whichever id this prep flow has.
-  const prepTailoredJobId = prepJob?.id
+  const prepTailoredJobId = prepApplication?.tailoredJobId
+    || prepJob?.tailoredJobId
+    || prepJob?.id
     || prepApplication?.jobId
     || prepApplication?.externalId
     || prepApplication?.id
@@ -728,6 +730,21 @@ function DashboardContent() {
         // has them empty (e.g. an account created before this fix).
         setPrepProfile(mergeProfileWithUser(profile, user))
         setShowPrep(true)
+        // Anpassat CV: reuse the same pipeline for the prepared job.
+        const app = json.application || {}
+        const tailoredJobId = app.tailoredJobId || app.jobId || app.externalId || app.id
+        if (tailoredJobId && (app.title || app.company)) {
+          tailored.generate({
+            id: tailoredJobId,
+            title: app.title,
+            company: app.company,
+            location: app.location,
+            description: app.description,
+            url: app.jobUrl || app.url,
+            source: app.source,
+            externalId: app.externalId,
+          })
+        }
         // Round-89 — Plausible funnel event: an AI cover letter was
         // generated for a job (the apply-now response carries it).
         trackPlausible('cover_letter_generated')
@@ -1014,7 +1031,7 @@ function DashboardContent() {
         // stream emits. A missing uploaded CV is NOT an error — the hook
         // surfaces the upload prompt instead.
         const app = json.application || {}
-        const tailoredJobId = app.jobId || app.externalId || app.id
+        const tailoredJobId = app.tailoredJobId || app.jobId || app.externalId || app.id
         if (tailoredJobId && (app.title || app.company)) {
           tailored.generate({
             id: tailoredJobId,
