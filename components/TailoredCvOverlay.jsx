@@ -44,12 +44,12 @@ export default function TailoredCvOverlay({ overlay, onClose }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-[2px] pointer-events-none motion-reduce:backdrop-blur-none"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/25 backdrop-blur-[1px] pointer-events-none motion-reduce:backdrop-blur-none"
       data-testid="cv-generation-overlay"
       role="status"
       aria-live="polite"
     >
-      <div className="pointer-events-auto w-[min(92vw,28rem)] rounded-2xl border border-slate-200 bg-white shadow-2xl shadow-slate-900/20 p-5 sm:p-6">
+      <div className="pointer-events-auto w-[min(90vw,24rem)] rounded-2xl border border-slate-200 bg-white shadow-xl shadow-slate-900/15 p-4 sm:p-5">
         {/* Aviation header — same ringed-circle avatar language as the
             profile avatar, with the ✈ plane as the "pilot". */}
         <div className="flex items-center gap-3">
