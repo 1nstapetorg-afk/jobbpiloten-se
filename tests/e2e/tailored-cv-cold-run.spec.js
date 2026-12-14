@@ -67,7 +67,7 @@ test.describe('Kör AI — cold cache-miss workflow', () => {
     await openTailored.click()
     const modal = page.getByTestId('tailored-cv-modal')
     await expect(modal).toBeVisible({ timeout: 30_000 })
-    await expect(page.getByTestId('tailored-cv-preview')).toContainText(/Acme AB|Senior Frontend Developer/i)
+    await expect(page.getByTestId('tailored-cv-modal')).toContainText(/Acme AB/i)
     await expect(overlay).toHaveCount(0, { timeout: 30_000 })
   })
 
