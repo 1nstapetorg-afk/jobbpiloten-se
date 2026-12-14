@@ -143,11 +143,10 @@ test.describe('Tailored CV — real browser PDF download', () => {
     // Close modal
     await page.keyboard.press('Escape')
 
-    // Job B: re-mock jobs to only B? Use second prepare button if present.
-    // Re-navigate to get a clean state for job B.
-    await page.goto('/dashboard')
-    await mockJobs(page, [JOB_B])
-    await page.reload()
+    // Job B is the remaining job in the list (job A was removed after
+    // preparation), so its Förbered button is now the first one. No
+    // reload — reloading mid-flight can abort in-flight fetches and
+    // trip the console-error gate.
     const prepareB = page.getByRole('button', { name: /^Förbered$/ }).first()
     await prepareB.click()
     await expect(page.getByText('Ansökan förberedd')).toBeVisible({ timeout: 30_000 })
